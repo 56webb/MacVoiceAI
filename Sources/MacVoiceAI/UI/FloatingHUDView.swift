@@ -21,7 +21,7 @@ public struct FloatingHUDView: View {
             }
         }
         .padding(14)
-        .frame(width: 480)
+        .frame(width: 490)
         .background(
             ZStack {
                 VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
@@ -65,6 +65,30 @@ public struct FloatingHUDView: View {
 
                 Spacer()
 
+                // 語言快速切換
+                Menu {
+                    ForEach(RecognitionLanguage.allCases) { lang in
+                        Button {
+                            speechEngine.selectedLanguage = lang
+                        } label: {
+                            Text("\(lang.flag) \(lang.rawValue)")
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(speechEngine.selectedLanguage.flag)
+                        Text(speechEngine.selectedLanguage == .traditionalChinese ? "中文" : (speechEngine.selectedLanguage == .japanese ? "日語" : (speechEngine.selectedLanguage == .english ? "EN" : "FR")))
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.white.opacity(0.18))
+                    .cornerRadius(8)
+                    .foregroundColor(.white)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+
                 // 模式標籤
                 Menu {
                     ForEach(ProcessingMode.allCases) { mode in
@@ -84,7 +108,7 @@ public struct FloatingHUDView: View {
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
                     .background(Color.white.opacity(0.2))
-                    .cornerRadius(10)
+                    .cornerRadius(8)
                     .foregroundColor(.white)
                 }
                 .menuStyle(.borderlessButton)
@@ -107,8 +131,8 @@ public struct FloatingHUDView: View {
                         Image(systemName: "waveform.and.mic")
                             .font(.system(size: 16))
                             .foregroundColor(.cyan)
-                        Text(speechEngine.isRecording ? "正在聆聽... 請開始說話" : "辨識結果將顯示於此")
-                            .font(.system(size: 16, weight: .medium))
+                        Text(speechEngine.isRecording ? "正在聆聽 (\(speechEngine.selectedLanguage.rawValue))... 請說話" : "辨識結果將顯示於此")
+                            .font(.system(size: 15, weight: .medium))
                             .foregroundColor(.white.opacity(0.7))
                     }
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
@@ -129,7 +153,7 @@ public struct FloatingHUDView: View {
             .background(Color.black.opacity(0.4))
             .cornerRadius(12)
 
-            // 底部操作列（包含 OVER 與 Enter 提示）
+            // 底部操作列
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
                     Image(systemName: "bolt.fill")
@@ -182,7 +206,6 @@ public struct FloatingHUDView: View {
     // MARK: - AI 潤飾審閱與直接編輯視圖
     private var aiReviewContentView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // 頂部標題與字數
             HStack {
                 HStack(spacing: 6) {
                     Image(systemName: "wand.and.stars")
@@ -199,7 +222,6 @@ public struct FloatingHUDView: View {
                     .foregroundColor(.cyan)
             }
 
-            // 原始語音對照（小字）
             if !appState.originalVoiceText.isEmpty {
                 HStack(spacing: 4) {
                     Text("🎙️ 原始：")
@@ -213,7 +235,6 @@ public struct FloatingHUDView: View {
                 .padding(.horizontal, 4)
             }
 
-            // 可直接編輯的文字框 (TextEditor)
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $appState.editableText)
                     .font(.system(size: 16, weight: .medium, design: .rounded))
@@ -230,7 +251,6 @@ public struct FloatingHUDView: View {
                     .stroke(Color.cyan.opacity(0.5), lineWidth: 1)
             )
 
-            // 底部操作按鈕列
             HStack(spacing: 8) {
                 Button {
                     appState.retryAIPolish()
@@ -307,7 +327,6 @@ public struct FloatingHUDView: View {
     }
 }
 
-/// 升級版動態炫彩音波視覺組件
 struct WaveformView: View {
     let audioLevel: Float
 
@@ -347,7 +366,6 @@ struct WaveformView: View {
     }
 }
 
-/// macOS 毛玻璃特效支援
 struct VisualEffectBlur: NSViewRepresentable {
     var material: NSVisualEffectView.Material
     var blendingMode: NSVisualEffectView.BlendingMode

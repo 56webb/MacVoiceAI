@@ -3,6 +3,33 @@ import Speech
 import AVFoundation
 import Combine
 
+public enum RecognitionLanguage: String, CaseIterable, Identifiable, Codable {
+    case traditionalChinese = "繁體中文 (台灣)"
+    case japanese = "日本語 (Japanese)"
+    case english = "English (US)"
+    case french = "Français (French)"
+
+    public var id: String { rawValue }
+
+    public var localeIdentifier: String {
+        switch self {
+        case .traditionalChinese: return "zh-TW"
+        case .japanese: return "ja-JP"
+        case .english: return "en-US"
+        case .french: return "fr-FR"
+        }
+    }
+
+    public var flag: String {
+        switch self {
+        case .traditionalChinese: return "🇹🇼"
+        case .japanese: return "🇯🇵"
+        case .english: return "🇺🇸"
+        case .french: return "🇫🇷"
+        }
+    }
+}
+
 public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
     public static let shared = SpeechEngine()
 
@@ -11,6 +38,12 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
     @Published public var audioLevel: Float = 0.0
     @Published public var permissionAuthorized: Bool = false
     @Published public var errorMessage: String? = nil
+
+    @Published public var selectedLanguage: RecognitionLanguage = .traditionalChinese {
+        didSet {
+            setupRecognizer(locale: Locale(identifier: selectedLanguage.localeIdentifier))
+        }
+    }
 
     public var onTranscriptUpdate: ((String) -> Void)?
     public var onTriggerWordDetected: (() -> Void)?
@@ -27,7 +60,7 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
 
     public override init() {
         super.init()
-        setupRecognizer(locale: Locale(identifier: "zh-TW"))
+        setupRecognizer(locale: Locale(identifier: selectedLanguage.localeIdentifier))
         checkPermissions()
     }
 
@@ -117,16 +150,22 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
             if let result = result {
                 let fullText = result.bestTranscription.formattedString
                 DispatchQueue.main.async {
-                    // 檢查觸發詞（不區分大小寫，檢查結尾）
+                    // 檢查觸發詞（支援中文、日文「以上/おわり/オーバー」、英文「OVER」）
                     if self.triggerWordEnabled && !self.hasTriggered {
                         let lowered = fullText.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
                         let trigger = self.triggerWord.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
 
-                        if lowered.hasSuffix(trigger) || lowered.hasSuffix("over") || lowered.hasSuffix("歐弗") || lowered.hasSuffix("噢喂") {
-                            // 移除觸發詞後更新文字
+                        let isEndingMatch = lowered.hasSuffix(trigger) ||
+                                            lowered.hasSuffix("over") ||
+                                            lowered.hasSuffix("オーバー") ||
+                                            lowered.hasSuffix("おわり") ||
+                                            lowered.hasSuffix("以上") ||
+                                            lowered.hasSuffix("歐弗") ||
+                                            lowered.hasSuffix("噢喂")
+
+                        if isEndingMatch {
                             var cleaned = fullText
-                            // 嘗試多種可能的辨識結果進行移除
-                            for suffix in [trigger, "over", "Over", "OVER", "歐弗", "噢喂", " over", " Over", " OVER"] {
+                            for suffix in [trigger, "over", "Over", "OVER", "オーバー", "おわり", "以上", "歐弗", "噢喂", " over", " Over", " OVER"] {
                                 if cleaned.hasSuffix(suffix) {
                                     cleaned = String(cleaned.dropLast(suffix.count))
                                     break

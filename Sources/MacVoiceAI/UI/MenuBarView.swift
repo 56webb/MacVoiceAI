@@ -9,7 +9,6 @@ public struct MenuBarView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // 快速錄音觸發按鈕
             Button {
                 appState.toggleDictation()
             } label: {
@@ -20,13 +19,34 @@ public struct MenuBarView: View {
                 }
             }
 
-            // 快速剪貼簿開關按鈕
             Button {
                 clipboardManager.toggleClipboardWindow()
             } label: {
                 HStack {
                     Image(systemName: "doc.on.clipboard.fill")
                     Text("開啟智慧剪貼簿 (\(appState.hotKeyManager.clipboardHotkeyDescription))")
+                }
+            }
+
+            Divider()
+
+            // 辨識語言切換
+            Text("辨識語言")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            ForEach(RecognitionLanguage.allCases) { lang in
+                Button {
+                    speechEngine.selectedLanguage = lang
+                } label: {
+                    HStack {
+                        Text(lang.flag)
+                        Text(lang.rawValue)
+                        Spacer()
+                        if speechEngine.selectedLanguage == lang {
+                            Image(systemName: "checkmark")
+                        }
+                    }
                 }
             }
 
@@ -54,7 +74,6 @@ public struct MenuBarView: View {
 
             Divider()
 
-            // 功能視窗按鈕
             Button {
                 openSettingsWindow()
             } label: {
@@ -69,7 +88,6 @@ public struct MenuBarView: View {
 
             Divider()
 
-            // 離開
             Button("結束 MacVoiceAI") {
                 NSApplication.shared.terminate(nil)
             }
@@ -82,7 +100,7 @@ public struct MenuBarView: View {
     private func openSettingsWindow() {
         if Self.settingsWindow == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 620, height: 520),
+                contentRect: NSRect(x: 0, y: 0, width: 620, height: 540),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
@@ -93,7 +111,7 @@ public struct MenuBarView: View {
             window.contentView = NSHostingView(rootView: SettingsView())
             Self.settingsWindow = window
         }
-        
+
         Self.settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -112,7 +130,7 @@ public struct MenuBarView: View {
             window.contentView = NSHostingView(rootView: HistoryView())
             Self.historyWindow = window
         }
-        
+
         Self.historyWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }

@@ -6,6 +6,7 @@ public struct SettingsView: View {
     @ObservedObject var llmClient: LocalLLMClient = .shared
     @ObservedObject var hotKeyManager: HotKeyManager = .shared
     @ObservedObject var clipboardManager: ClipboardManager = .shared
+    @ObservedObject var speechEngine: SpeechEngine = .shared
 
     @State private var selectedTab: Int = 0
     @State private var newPattern: String = ""
@@ -39,7 +40,7 @@ public struct SettingsView: View {
                 .tabItem { Label("本機 LLM", systemImage: "cpu") }
                 .tag(4)
         }
-        .frame(width: 600, height: 540)
+        .frame(width: 600, height: 560)
         .padding()
         .onAppear { refreshPermissions() }
     }
@@ -55,8 +56,22 @@ public struct SettingsView: View {
     // MARK: - 一般設定 Tab
     private var generalSettingsTab: some View {
         Form {
-            Section("語音結束與自動送出（全新！）") {
-                Toggle("說出特定結尾詞時自動送出 (例如說「OVER」)", isOn: $appState.triggerWordEnabled)
+            Section("辨識語言與模式") {
+                Picker("語音辨識語言", selection: $speechEngine.selectedLanguage) {
+                    ForEach(RecognitionLanguage.allCases) { lang in
+                        Text("\(lang.flag) \(lang.rawValue)").tag(lang)
+                    }
+                }
+
+                Picker("預設處理模式", selection: $appState.currentMode) {
+                    ForEach(ProcessingMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+            }
+
+            Section("語音結束與自動送出") {
+                Toggle("說出特定結尾詞時自動送出 (例如說「OVER」或「以上」)", isOn: $appState.triggerWordEnabled)
                     .onChange(of: appState.triggerWordEnabled) { _ in appState.updateTriggerWordSettings() }
 
                 if appState.triggerWordEnabled {
@@ -74,13 +89,7 @@ public struct SettingsView: View {
                 Toggle("按下鍵盤 ↵ Enter (Return) 鍵立即送出", isOn: $appState.enterToSubmitEnabled)
             }
 
-            Section("輸入模式與快捷鍵") {
-                Picker("預設語音模式", selection: $appState.currentMode) {
-                    ForEach(ProcessingMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-
+            Section("快捷鍵設定") {
                 Picker("語音輸入快捷鍵", selection: $hotKeyManager.selectedVoiceHotKey) {
                     ForEach(PresetVoiceHotKey.allCases) { hk in
                         Text(hk.rawValue).tag(hk)
