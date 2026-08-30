@@ -30,6 +30,11 @@ public final class AppState: ObservableObject {
     @Published public var showHistory: Bool = false
     @Published public var autoPaste: Bool = true
 
+    // 觸發詞與 Enter 自動送出設定
+    @Published public var triggerWordEnabled: Bool = true
+    @Published public var triggerWord: String = "OVER"
+    @Published public var enterToSubmitEnabled: Bool = true
+
     // 即時語音文字與 AI 編輯審閱狀態
     @Published public var liveText: String = ""
     @Published public var originalVoiceText: String = ""
@@ -59,9 +64,23 @@ public final class AppState: ObservableObject {
     }
 
     private func setupBindings() {
+        speechEngine.triggerWord = self.triggerWord
+        speechEngine.triggerWordEnabled = self.triggerWordEnabled
+
         speechEngine.onTranscriptUpdate = { [weak self] text in
             Task { @MainActor [weak self] in
                 self?.liveText = text
+            }
+        }
+
+        // 偵測到說出 OVER 結尾詞時自動送出！
+        speechEngine.onTriggerWordDetected = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                if self.speechEngine.isRecording {
+                    self.statusMessage = "偵測到「OVER」，正在自動輸入..."
+                    self.stopDictation()
+                }
             }
         }
 
@@ -95,6 +114,11 @@ public final class AppState: ObservableObject {
         }
     }
 
+    public func updateTriggerWordSettings() {
+        speechEngine.triggerWord = self.triggerWord
+        speechEngine.triggerWordEnabled = self.triggerWordEnabled
+    }
+
     public func toggleDictation() {
         if speechEngine.isRecording {
             stopDictation()
@@ -106,18 +130,18 @@ public final class AppState: ObservableObject {
     public func startDictation() {
         guard !speechEngine.isRecording else { return }
 
-        // 關鍵：在打開 HUD 前先捕捉目前正在打字的目標 App
         textInjector.captureTargetApp()
 
         self.liveText = ""
         self.originalVoiceText = ""
         self.editableText = ""
         self.isReviewingAI = false
+        self.updateTriggerWordSettings()
 
         do {
             try speechEngine.startRecording()
             showFloatingHUD = true
-            statusMessage = "正在聆聽..."
+            statusMessage = "正在聆聽...（說 OVER 或按 Enter 自動送出）"
         } catch {
             statusMessage = "啟動失敗: \(error.localizedDescription)"
         }
@@ -149,10 +173,9 @@ public final class AppState: ObservableObject {
                     aiResult = processed
                 }
 
-                // AI 模式：停留在畫面上供審閱與編輯
                 self.editableText = aiResult
                 self.isReviewingAI = true
-                self.statusMessage = "AI 潤飾完成，您可以自由修改"
+                self.statusMessage = "AI 潤飾完成，可直接修改或按 Enter 貼上"
             } else {
                 // 直錄模式：直接貼入目標 App
                 self.liveText = lexiconProcessed
@@ -162,7 +185,6 @@ public final class AppState: ObservableObject {
                 self.historyItems.insert(item, at: 0)
                 self.saveHistory()
 
-                // 先關閉 HUD 視窗
                 self.showFloatingHUD = false
                 self.statusMessage = "準備就緒"
 
@@ -183,7 +205,6 @@ public final class AppState: ObservableObject {
             return
         }
 
-        // 記錄剪貼簿與歷史
         clipboardManager.recordVoiceText(finalText)
 
         if !originalVoiceText.isEmpty && originalVoiceText != finalText {
@@ -194,12 +215,10 @@ public final class AppState: ObservableObject {
         historyItems.insert(item, at: 0)
         saveHistory()
 
-        // 1. 立即關閉 HUD 視窗
         showFloatingHUD = false
         isReviewingAI = false
         statusMessage = "準備就緒"
 
-        // 2. 精準激活目標 App 並貼上
         self.textInjector.inject(text: finalText) { [weak self] in
             Task { @MainActor [weak self] in
                 self?.editableText = ""
@@ -208,7 +227,6 @@ public final class AppState: ObservableObject {
         }
     }
 
-    /// 重新執行 AI 潤飾
     public func retryAIPolish() {
         guard !originalVoiceText.isEmpty else { return }
         statusMessage = "正在重新潤飾..."

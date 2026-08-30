@@ -13,11 +13,17 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
     @Published public var errorMessage: String? = nil
 
     public var onTranscriptUpdate: ((String) -> Void)?
+    public var onTriggerWordDetected: (() -> Void)?
+
+    /// 觸發詞設定（說出此詞自動送出，預設 "over"）
+    public var triggerWord: String = "over"
+    public var triggerWordEnabled: Bool = true
 
     private var speechRecognizer: SFSpeechRecognizer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private let audioEngine = AVAudioEngine()
+    private var hasTriggered: Bool = false
 
     public override init() {
         super.init()
@@ -53,13 +59,13 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
                 DispatchQueue.main.async {
                     self?.permissionAuthorized = granted
                     if !granted {
-                        self?.errorMessage = "麥克風權限未開啟，請至「系統設定 > 隱私權與安全性 > 麥克風」允許。"
+                        self?.errorMessage = "麥克風權限未開啟。"
                     }
                 }
             }
         default:
             self.permissionAuthorized = false
-            self.errorMessage = "麥克風權限未開啟，請至「系統設定 > 隱私權與安全性 > 麥克風」允許。"
+            self.errorMessage = "麥克風權限未開啟。"
         }
     }
 
@@ -75,6 +81,8 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
             audioEngine.stop()
             audioEngine.inputNode.removeTap(onBus: 0)
         }
+
+        hasTriggered = false
 
         let inputNode = audioEngine.inputNode
         let request = SFSpeechAudioBufferRecognitionRequest()
@@ -107,10 +115,33 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
             guard let self = self else { return }
 
             if let result = result {
-                let text = result.bestTranscription.formattedString
+                let fullText = result.bestTranscription.formattedString
                 DispatchQueue.main.async {
-                    self.liveTranscription = text
-                    self.onTranscriptUpdate?(text)
+                    // 檢查觸發詞（不區分大小寫，檢查結尾）
+                    if self.triggerWordEnabled && !self.hasTriggered {
+                        let lowered = fullText.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+                        let trigger = self.triggerWord.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+
+                        if lowered.hasSuffix(trigger) || lowered.hasSuffix("over") || lowered.hasSuffix("歐弗") || lowered.hasSuffix("噢喂") {
+                            // 移除觸發詞後更新文字
+                            var cleaned = fullText
+                            // 嘗試多種可能的辨識結果進行移除
+                            for suffix in [trigger, "over", "Over", "OVER", "歐弗", "噢喂", " over", " Over", " OVER"] {
+                                if cleaned.hasSuffix(suffix) {
+                                    cleaned = String(cleaned.dropLast(suffix.count))
+                                    break
+                                }
+                            }
+                            self.liveTranscription = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+                            self.onTranscriptUpdate?(self.liveTranscription)
+                            self.hasTriggered = true
+                            self.onTriggerWordDetected?()
+                            return
+                        }
+                    }
+
+                    self.liveTranscription = fullText
+                    self.onTranscriptUpdate?(fullText)
                 }
             }
 
@@ -157,14 +188,12 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
     private func calculateAudioLevel(buffer: AVAudioPCMBuffer) {
         guard let channelData = buffer.floatChannelData?[0] else { return }
         let channelDataArray = Array(UnsafeBufferPointer(start: channelData, count: Int(buffer.frameLength)))
-        
+
         var sum: Float = 0
         for sample in channelDataArray {
             sum += sample * sample
         }
         let rms = sqrt(sum / Float(buffer.frameLength))
-        
-        // 靈敏度大幅升級：採用非線性增益曲線，使說話音量反應更飽滿生動
         let boosted = pow(rms * 15.0, 0.6)
         let level = max(0.05, min(1.0, boosted))
 

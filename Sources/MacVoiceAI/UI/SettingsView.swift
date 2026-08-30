@@ -39,14 +39,13 @@ public struct SettingsView: View {
                 .tabItem { Label("本機 LLM", systemImage: "cpu") }
                 .tag(4)
         }
-        .frame(width: 600, height: 520)
+        .frame(width: 600, height: 540)
         .padding()
         .onAppear { refreshPermissions() }
     }
 
     private func refreshPermissions() {
         accessibilityOK = TextInjector.checkAccessibilityPermission(prompt: false)
-        // 測試自動化權限
         let testScript = NSAppleScript(source: "tell application \"System Events\" to return name of first process")
         var error: NSDictionary?
         testScript?.executeAndReturnError(&error)
@@ -56,6 +55,25 @@ public struct SettingsView: View {
     // MARK: - 一般設定 Tab
     private var generalSettingsTab: some View {
         Form {
+            Section("語音結束與自動送出（全新！）") {
+                Toggle("說出特定結尾詞時自動送出 (例如說「OVER」)", isOn: $appState.triggerWordEnabled)
+                    .onChange(of: appState.triggerWordEnabled) { _ in appState.updateTriggerWordSettings() }
+
+                if appState.triggerWordEnabled {
+                    HStack {
+                        Text("結尾觸發詞：")
+                        TextField("例如 OVER 或 結束", text: $appState.triggerWord)
+                            .textFieldStyle(.roundedBorder)
+                            .onChange(of: appState.triggerWord) { _ in appState.updateTriggerWordSettings() }
+                        Text("（說話以該詞結尾自動送出並去除該詞）")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                Toggle("按下鍵盤 ↵ Enter (Return) 鍵立即送出", isOn: $appState.enterToSubmitEnabled)
+            }
+
             Section("輸入模式與快捷鍵") {
                 Picker("預設語音模式", selection: $appState.currentMode) {
                     ForEach(ProcessingMode.allCases) { mode in
@@ -95,14 +113,13 @@ public struct SettingsView: View {
         .padding()
     }
 
-    // MARK: - 系統權限 Tab（全新！）
+    // MARK: - 系統權限 Tab
     private var permissionsTab: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("MacVoiceAI 需要以下三項系統權限才能正常「自動貼上文字至游標處」")
+            Text("MacVoiceAI 需要以下系統權限才能正常「自動貼上文字至游標處」")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundColor(.secondary)
 
-            // 1. 輔助使用權限
             GroupBox {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
@@ -121,14 +138,13 @@ public struct SettingsView: View {
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
                         }
                     }
-                    Text("👉 將 MacVoiceAI.app 加入清單並打開開關（若已在清單中，先移除再重新加入）")
+                    Text("👉 將 MacVoiceAI.app 加入清單並打開開關")
                         .font(.system(size: 11))
                         .foregroundColor(.orange)
                 }
                 .padding(6)
             }
 
-            // 2. 自動化權限
             GroupBox {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
@@ -138,7 +154,7 @@ public struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("② 自動化（Automation / System Events）")
                                 .font(.system(size: 14, weight: .bold))
-                            Text("允許 MacVoiceAI 透過 AppleScript 控制 System Events 來模擬貼上動作")
+                            Text("允許 MacVoiceAI 透過 AppleScript 控制 System Events 模擬貼上")
                                 .font(.system(size: 11))
                                 .foregroundColor(.secondary)
                         }
@@ -150,7 +166,6 @@ public struct SettingsView: View {
 
                     HStack(spacing: 10) {
                         Button("手動觸發授權彈窗") {
-                            // 主動執行一次 AppleScript 以觸發系統授權對話框
                             DispatchQueue.global().async {
                                 let script = NSAppleScript(source: """
                                 tell application "System Events"
@@ -174,7 +189,6 @@ public struct SettingsView: View {
                 .padding(6)
             }
 
-            // 3. 語音辨識 & 麥克風
             GroupBox {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
@@ -199,7 +213,6 @@ public struct SettingsView: View {
 
             Spacer()
 
-            // 刷新狀態按鈕
             HStack {
                 Spacer()
                 Button {

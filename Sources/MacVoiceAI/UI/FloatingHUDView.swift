@@ -15,10 +15,8 @@ public struct FloatingHUDView: View {
     public var body: some View {
         VStack(spacing: 12) {
             if appState.isReviewingAI {
-                // === 狀態 2: AI 成果審閱與即時編輯介面 ===
                 aiReviewContentView
             } else {
-                // === 狀態 1: 即時錄音與轉錄介面 ===
                 liveRecordingContentView
             }
         }
@@ -131,11 +129,20 @@ public struct FloatingHUDView: View {
             .background(Color.black.opacity(0.4))
             .cornerRadius(12)
 
-            // 底部操作
+            // 底部操作列（包含 OVER 與 Enter 提示）
             HStack(spacing: 8) {
-                Text("快捷鍵: \(appState.hotKeyManager.hotkeyDescription)")
-                    .font(.system(size: 10))
-                    .foregroundColor(.white.opacity(0.5))
+                HStack(spacing: 4) {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 10))
+                        .foregroundColor(.yellow)
+                    Text("說「OVER」或按 ↵ Enter 自動送出")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.white.opacity(0.7))
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(Color.white.opacity(0.1))
+                .cornerRadius(5)
 
                 Spacer()
 
@@ -158,7 +165,7 @@ public struct FloatingHUDView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "checkmark")
                             .font(.system(size: 10, weight: .heavy))
-                        Text("完成並處理")
+                        Text("完成 (↵)")
                             .font(.system(size: 11, weight: .bold))
                     }
                     .foregroundColor(.black)
@@ -279,7 +286,7 @@ public struct FloatingHUDView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 11, weight: .bold))
-                        Text("貼入游標處")
+                        Text("貼入游標處 (↵)")
                             .font(.system(size: 12, weight: .bold))
                     }
                     .foregroundColor(.black)

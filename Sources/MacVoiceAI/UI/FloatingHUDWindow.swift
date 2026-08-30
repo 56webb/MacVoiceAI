@@ -3,13 +3,31 @@ import SwiftUI
 
 private final class FloatingHUDPanel: NSPanel {
     override var canBecomeKey: Bool {
-        // 當使用者進入 AI 成果編輯狀態時，允許獲得鍵盤焦點打字；錄音時不搶焦點
-        return AppState.shared.isReviewingAI
+        return true
     }
     override var canBecomeMain: Bool { false }
 
     override func cancelOperation(_ sender: Any?) {
         AppState.shared.cancelDictation()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        // 按下 Enter 鍵 (keyCode 36) 自動送出
+        if event.keyCode == 36 && AppState.shared.enterToSubmitEnabled {
+            if AppState.shared.isReviewingAI {
+                AppState.shared.confirmAIPaste()
+                return
+            } else if AppState.shared.speechEngine.isRecording {
+                AppState.shared.stopDictation()
+                return
+            }
+        }
+        // 按下 ESC 鍵 (keyCode 53) 取消
+        if event.keyCode == 53 {
+            AppState.shared.cancelDictation()
+            return
+        }
+        super.keyDown(with: event)
     }
 }
 
@@ -18,9 +36,27 @@ public final class FloatingHUDController: NSObject {
     public static let shared = FloatingHUDController()
 
     private var panel: NSPanel?
+    private var localKeyMonitor: Any?
 
     private override init() {
         super.init()
+        setupLocalKeyMonitor()
+    }
+
+    private func setupLocalKeyMonitor() {
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // 若 HUD 正在顯示且按下 Enter
+            if AppState.shared.showFloatingHUD && event.keyCode == 36 && AppState.shared.enterToSubmitEnabled {
+                if AppState.shared.isReviewingAI {
+                    AppState.shared.confirmAIPaste()
+                    return nil
+                } else if AppState.shared.speechEngine.isRecording {
+                    AppState.shared.stopDictation()
+                    return nil
+                }
+            }
+            return event
+        }
     }
 
     public func showHUD() {
