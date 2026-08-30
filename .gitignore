@@ -1,0 +1,17 @@
+# Swift / Xcode
+.build/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+*.swp
+*.swo
+*~
+
+# macOS
+.DS_Store
+*.app
+*.dSYM
+
+# App Support 資料
+*.json.bak
