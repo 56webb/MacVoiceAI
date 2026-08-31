@@ -6,7 +6,7 @@ public struct FloatingHUDView: View {
     @ObservedObject var llmClient: LocalLLMClient
 
     @MainActor
-    public init(appState: AppState = .shared) {
+    public init(appState: AppState) {
         self.appState = appState
         self.speechEngine = appState.speechEngine
         self.llmClient = appState.llmClient
@@ -113,6 +113,20 @@ public struct FloatingHUDView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
+
+                // 偏好設定快速按鈕
+                Button {
+                    WindowManager.openSettingsWindow()
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(.white.opacity(0.75))
+                        .padding(5)
+                        .background(Color.white.opacity(0.18))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("開啟偏好設定與調整透明度")
             }
 
             // 動態音波
@@ -217,9 +231,24 @@ public struct FloatingHUDView: View {
 
                 Spacer()
 
-                Text("\(appState.editableText.count) 字")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.cyan)
+                HStack(spacing: 8) {
+                    Text("\(appState.editableText.count) 字")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.cyan)
+
+                    Button {
+                        WindowManager.openSettingsWindow()
+                    } label: {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 11))
+                            .foregroundColor(.white.opacity(0.75))
+                            .padding(5)
+                            .background(Color.white.opacity(0.18))
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("開啟偏好設定與調整透明度")
+                }
             }
 
             if !appState.originalVoiceText.isEmpty {
@@ -236,13 +265,11 @@ public struct FloatingHUDView: View {
             }
 
             ZStack(alignment: .topLeading) {
-                TextEditor(text: $appState.editableText)
-                    .font(.system(size: 16, weight: .medium, design: .rounded))
-                    .foregroundColor(.white)
-                    .scrollContentBackground(.hidden)
-                    .background(Color.clear)
-                    .frame(minHeight: 80, maxHeight: 150)
-                    .padding(6)
+                MacReviewTextView(text: $appState.editableText) {
+                    appState.confirmAIPaste()
+                }
+                .frame(minHeight: 85, maxHeight: 150)
+                .padding(4)
             }
             .background(Color.black.opacity(0.45))
             .cornerRadius(10)
@@ -306,7 +333,7 @@ public struct FloatingHUDView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 11, weight: .bold))
-                        Text("貼入游標處 (↵)")
+                        Text("貼入游標處 (⌘↵)")
                             .font(.system(size: 12, weight: .bold))
                     }
                     .foregroundColor(.black)
@@ -381,5 +408,92 @@ struct VisualEffectBlur: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
         nsView.material = material
         nsView.blendingMode = blendingMode
+    }
+}
+
+struct MacReviewTextView: NSViewRepresentable {
+    @Binding var text: String
+    var onCommit: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSScrollView()
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+
+        let textView = CustomNSTextView()
+        textView.delegate = context.coordinator
+        textView.onCommitShortcut = onCommit
+        textView.drawsBackground = false
+        textView.backgroundColor = .clear
+        textView.font = .systemFont(ofSize: 15, weight: .medium)
+        textView.textColor = .white
+        textView.insertionPointColor = .cyan
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.string = text
+        textView.isEditable = true
+        textView.isSelectable = true
+
+        textView.isHorizontallyResizable = false
+        textView.isVerticallyResizable = true
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.containerSize = NSSize(width: 440, height: CGFloat.greatestFiniteMagnitude)
+
+        scrollView.documentView = textView
+        return scrollView
+    }
+
+    func updateNSView(_ nsView: NSScrollView, context: Context) {
+        guard let textView = nsView.documentView as? CustomNSTextView else { return }
+        if textView.string != text && !context.coordinator.isEditing {
+            textView.string = text
+        }
+    }
+
+    class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: MacReviewTextView
+        var isEditing = false
+
+        init(_ parent: MacReviewTextView) {
+            self.parent = parent
+        }
+
+        func textDidBeginEditing(_ notification: Notification) {
+            isEditing = true
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard let textView = notification.object as? NSTextView else { return }
+            parent.text = textView.string
+        }
+
+        func textDidEndEditing(_ notification: Notification) {
+            guard let textView = notification.object as? NSTextView else { return }
+            parent.text = textView.string
+            isEditing = false
+        }
+    }
+}
+
+private final class CustomNSTextView: NSTextView {
+    var onCommitShortcut: (() -> Void)?
+
+    override func keyDown(with event: NSEvent) {
+        // ⌘ + Enter 觸發確認送出
+        if event.keyCode == 36 && event.modifierFlags.contains(.command) {
+            onCommitShortcut?()
+            return
+        }
+        super.keyDown(with: event)
     }
 }

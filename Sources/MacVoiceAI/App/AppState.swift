@@ -44,6 +44,13 @@ public final class AppState: ObservableObject {
     @Published public var historyItems: [HistoryItem] = []
     @Published public var statusMessage: String = "準備就緒"
 
+    // 浮動視窗外觀與透明度設定 (0.2 ~ 1.0)
+    @Published public var hudOpacity: Double {
+        didSet {
+            UserDefaults.standard.set(hudOpacity, forKey: "hudOpacity")
+        }
+    }
+
     public let speechEngine = SpeechEngine.shared
     public let lexiconManager = LexiconManager.shared
     public let llmClient = LocalLLMClient.shared
@@ -55,6 +62,9 @@ public final class AppState: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     private init() {
+        let savedOpacity = UserDefaults.standard.object(forKey: "hudOpacity") as? Double
+        self.hudOpacity = savedOpacity ?? 0.85
+
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let dir = appSupport.appendingPathComponent("MacVoiceAI", isDirectory: true)
         self.historyFileURL = dir.appendingPathComponent("history.json")
@@ -199,6 +209,9 @@ public final class AppState: ObservableObject {
 
     /// 使用者確認 AI 潤飾成果並貼入游標處
     public func confirmAIPaste() {
+        // 主動使焦點解除以確保輸入法與 NSTextView 完成 commit
+        NSApp.keyWindow?.makeFirstResponder(nil)
+
         let finalText = editableText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !finalText.isEmpty else {
             cancelDictation()

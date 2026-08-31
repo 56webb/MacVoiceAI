@@ -103,6 +103,56 @@ public struct SettingsView: View {
                 }
             }
 
+            Section("浮動視窗外觀與透明度") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("視窗透明度：")
+                        Slider(value: $appState.hudOpacity, in: 0.3...1.0, step: 0.05)
+                        Text("\(Int(appState.hudOpacity * 100))%")
+                            .font(.system(.body, design: .monospaced))
+                            .frame(width: 45, alignment: .trailing)
+                    }
+
+                    HStack(spacing: 10) {
+                        Text("快捷預設：")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+
+                        Button("輕透 (55%)") {
+                            appState.hudOpacity = 0.55
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Button("平衡 (85%)") {
+                            appState.hudOpacity = 0.85
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Button("深邃 (100%)") {
+                            appState.hudOpacity = 1.0
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Spacer()
+
+                        Button(action: {
+                            appState.showFloatingHUD.toggle()
+                        }) {
+                            HStack(spacing: 4) {
+                                Image(systemName: appState.showFloatingHUD ? "eye.slash.fill" : "eye.fill")
+                                Text(appState.showFloatingHUD ? "關閉預覽" : "預覽 HUD")
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
             Section("文字注入與排版") {
                 Toggle("辨識結束後自動貼上 (Auto-Paste)", isOn: $appState.autoPaste)
                 Toggle("中文與英文/數字之間自動補空格", isOn: $lexiconManager.autoSpacingChineseAndEnglish)
@@ -351,13 +401,29 @@ public struct SettingsView: View {
                     ForEach(llmClient.availableModels, id: \.self) { model in Text(model).tag(model) }
                 }
             }
-            Section("AI 潤飾提示詞") {
+            Section("AI 潤飾與提示詞重構（不回答問題、只潤飾原話）") {
                 TextEditor(text: $llmClient.polishSystemPrompt)
-                    .font(.system(size: 11, design: .monospaced)).frame(height: 80).border(Color.secondary.opacity(0.2))
+                    .font(.system(size: 11, design: .monospaced))
+                    .frame(height: 90)
+                    .border(Color.secondary.opacity(0.2))
+                Text("💡 此模式將您的說話重構為高品質繁體中文或結構化 Prompt，嚴禁 AI 自身回答問題。")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
             }
-            Section("AI 語音指令提示詞") {
+
+            Section("AI 語音指令提示詞（直接回答/執行指令）") {
                 TextEditor(text: $llmClient.commandSystemPrompt)
-                    .font(.system(size: 11, design: .monospaced)).frame(height: 80).border(Color.secondary.opacity(0.2))
+                    .font(.system(size: 11, design: .monospaced))
+                    .frame(height: 80)
+                    .border(Color.secondary.opacity(0.2))
+            }
+
+            Section {
+                Button("恢復預設 Prompt 提示詞") {
+                    llmClient.resetPromptsToDefault()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
         }
         .padding()

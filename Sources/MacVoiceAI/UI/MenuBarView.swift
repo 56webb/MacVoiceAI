@@ -75,13 +75,13 @@ public struct MenuBarView: View {
             Divider()
 
             Button {
-                openSettingsWindow()
+                WindowManager.openSettingsWindow()
             } label: {
                 Label("偏好設定與詞庫...", systemImage: "gearshape")
             }
 
             Button {
-                openHistoryWindow()
+                WindowManager.openHistoryWindow()
             } label: {
                 Label("辨識歷史與修正學習...", systemImage: "clock.arrow.circlepath")
             }
@@ -92,46 +92,5 @@ public struct MenuBarView: View {
                 NSApplication.shared.terminate(nil)
             }
         }
-    }
-
-    private static var settingsWindow: NSWindow?
-    private static var historyWindow: NSWindow?
-
-    private func openSettingsWindow() {
-        if Self.settingsWindow == nil {
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 620, height: 540),
-                styleMask: [.titled, .closable, .miniaturizable],
-                backing: .buffered,
-                defer: false
-            )
-            window.title = "MacVoiceAI - 偏好設定與智慧詞庫"
-            window.center()
-            window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: SettingsView())
-            Self.settingsWindow = window
-        }
-
-        Self.settingsWindow?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-    }
-
-    private func openHistoryWindow() {
-        if Self.historyWindow == nil {
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 560, height: 500),
-                styleMask: [.titled, .closable, .resizable],
-                backing: .buffered,
-                defer: false
-            )
-            window.title = "MacVoiceAI - 辨識歷史與智慧修正學習"
-            window.center()
-            window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: HistoryView())
-            Self.historyWindow = window
-        }
-
-        Self.historyWindow?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
     }
 }
