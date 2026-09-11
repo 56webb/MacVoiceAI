@@ -113,6 +113,45 @@ public struct FloatingHUDView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
+
+                // 本地 LLaMA 模式快速切換晶片
+                Menu {
+                    Button {
+                        appState.isAIEnabled.toggle()
+                    } label: {
+                        Label(appState.isAIEnabled ? "停用 AI 潤飾 (切換為純文字直錄)" : "啟用本地 LLaMA 智慧潤飾", systemImage: appState.isAIEnabled ? "bolt.slash" : "sparkles")
+                    }
+
+                    if appState.isAIEnabled && appState.localLLM.isLLMAvailable {
+                        Divider()
+                        ForEach(AIMode.allCases) { mode in
+                            Button {
+                                appState.aiMode = mode
+                            } label: {
+                                HStack {
+                                    Text(mode.rawValue)
+                                    if appState.aiMode == mode {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: appState.isAIEnabled ? "sparkles" : "bolt.fill")
+                            .font(.system(size: 10))
+                        Text(appState.isAIEnabled ? "LLaMA \(appState.aiMode.shortName)" : "直錄")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(appState.isAIEnabled ? Color.purple.opacity(0.35) : Color.white.opacity(0.18))
+                    .cornerRadius(8)
+                    .foregroundColor(.white)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
             }
 
             // 音波動畫

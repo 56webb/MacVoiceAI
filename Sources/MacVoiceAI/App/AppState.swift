@@ -10,9 +10,14 @@ public final class AppState: ObservableObject {
     @Published public var liveText: String = ""
     @Published public var statusMessage: String = "準備就緒"
 
+    // 本地 LLaMA 裝置端模型設定
+    @Published public var isAIEnabled: Bool = true
+    @Published public var aiMode: AIMode = .polish
+
     public let speechEngine = SpeechEngine.shared
     public let hotKeyManager = HotKeyManager.shared
     public let textInjector = TextInjector.shared
+    public let localLLM = LocalLLMClient.shared
 
     private var cancellables = Set<AnyCancellable>()
 
@@ -102,10 +107,10 @@ public final class AppState: ObservableObject {
 
         Task { @MainActor in
             let rawTranscript = await self.speechEngine.stopRecording()
-            let finalText = !rawTranscript.isEmpty ? rawTranscript : self.liveText
-            let trimmed = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let baseText = !rawTranscript.isEmpty ? rawTranscript : self.liveText
+            var finalText = baseText.trimmingCharacters(in: .whitespacesAndNewlines)
 
-            guard !trimmed.isEmpty else {
+            guard !finalText.isEmpty else {
                 self.statusMessage = "⚠️ 未收到清晰語音（請確認麥克風設定）"
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
                 if !self.speechEngine.isRecording {
@@ -115,18 +120,27 @@ public final class AppState: ObservableObject {
                 return
             }
 
-            // 關鍵！第一時間 100% 無條件複製至系統剪貼簿
+            // 1. 若開啟本地 AI 潤飾且本機端側模型就緒，執行端側 LLaMA 潤飾
+            if self.isAIEnabled && self.localLLM.isLLMAvailable {
+                self.statusMessage = "🤖 本地 LLaMA (\(self.localLLM.selectedModel)) 潤飾中..."
+                if let polished = try? await self.localLLM.processText(text: finalText, mode: self.aiMode) {
+                    finalText = polished
+                    self.liveText = polished
+                }
+            }
+
+            // 2. 關鍵！第一時間 100% 無條件複製至系統剪貼簿
             let pb = NSPasteboard.general
             pb.clearContents()
-            pb.setString(trimmed, forType: .string)
-            print("📋 [AppState] 文字已成功寫入系統剪貼簿: \(trimmed)")
+            pb.setString(finalText, forType: .string)
+            print("📋 [AppState] 文字已成功寫入系統剪貼簿: \(finalText)")
 
-            // 立即隱藏 HUD 浮動視窗，無縫歸還畫面
+            // 3. 立即隱藏 HUD 浮動視窗，無縫歸還畫面
             self.showFloatingHUD = false
             self.statusMessage = "準備就緒"
 
-            // 自動注入目標應用程式之游標處（AX 直接注入 + 備援獨立 Cmd+V）
-            self.textInjector.inject(text: trimmed) { [weak self] in
+            // 4. 自動注入目標應用程式之游標處（AX 直接注入 + 備援獨立 Cmd+V）
+            self.textInjector.inject(text: finalText) { [weak self] in
                 Task { @MainActor [weak self] in
                     self?.liveText = ""
                 }
