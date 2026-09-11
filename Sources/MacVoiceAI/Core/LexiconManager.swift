@@ -20,6 +20,7 @@ public struct LexiconRule: Identifiable, Codable, Equatable {
     }
 }
 
+@MainActor
 public final class LexiconManager: ObservableObject {
     public static let shared = LexiconManager()
 
