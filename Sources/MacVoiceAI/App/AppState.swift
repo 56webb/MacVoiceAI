@@ -46,8 +46,8 @@ public final class AppState: ObservableObject {
     @Published public var isPendingPaste: Bool = false
     @Published public var readyTextToPaste: String = ""
 
-    // 觸發詞與 Enter 自動送出設定
-    @Published public var triggerWordEnabled: Bool = true
+    // 觸發詞與 Enter 自動送出設定（預設關閉觸發詞以防覆蓋語音）
+    @Published public var triggerWordEnabled: Bool = false
     @Published public var triggerWord: String = "OVER"
     @Published public var enterToSubmitEnabled: Bool = true
 
@@ -100,17 +100,6 @@ public final class AppState: ObservableObject {
         speechEngine.onTranscriptUpdate = { [weak self] text in
             Task { @MainActor [weak self] in
                 self?.liveText = text
-            }
-        }
-
-        // 偵測到說出 OVER 結尾詞時自動送出！
-        speechEngine.onTriggerWordDetected = { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self = self else { return }
-                if self.speechEngine.isRecording {
-                    self.statusMessage = "偵測到「OVER」，正在自動輸入..."
-                    self.stopDictation()
-                }
             }
         }
 
@@ -213,42 +202,27 @@ public final class AppState: ObservableObject {
             // 1. 智慧詞庫替換
             let lexiconProcessed = self.lexiconManager.applyLexicon(to: textToProcess)
 
-            // 2. 判斷是否使用 AI 模式
+            // 2. 智慧潤飾處理（若非直錄模式且本機 LLM 就緒）
+            var finalText = lexiconProcessed
             if self.currentMode != .raw && self.llmClient.isLLMAvailable {
-                self.statusMessage = "AI 正在極速潤飾中..."
-                var aiResult = lexiconProcessed
+                self.statusMessage = "AI 正在潤飾中..."
                 if let processed = try? await self.llmClient.processText(text: lexiconProcessed, mode: self.currentMode) {
-                    aiResult = processed
-                }
-
-                self.editableText = aiResult
-                self.isReviewingAI = true
-                self.statusMessage = "AI 潤飾完成，可直接修改或按 Enter 貼上"
-            } else {
-                // 直錄模式
-                self.liveText = lexiconProcessed
-                self.clipboardManager.recordVoiceText(lexiconProcessed)
-
-                let item = HistoryItem(rawText: textToProcess, finalText: lexiconProcessed, mode: self.currentMode)
-                self.historyItems.insert(item, at: 0)
-                self.saveHistory()
-
-                if self.pasteMode == .clickToPaste {
-                    // 滑鼠點一下貼到游標處模式：保留 HUD 視窗供使用者確認文字無誤
-                    self.readyTextToPaste = lexiconProcessed
-                    self.isPendingPaste = true
-                    self.statusMessage = "語音辨識完成！確認無誤後點一下滑鼠輸入"
-                } else {
-                    // 自動貼上模式：立即關閉 HUD 並注入文字
-                    self.showFloatingHUD = false
-                    self.statusMessage = "準備就緒"
-
-                    if self.autoPaste {
-                        self.textInjector.inject(text: lexiconProcessed)
-                    }
-                    self.liveText = ""
+                    finalText = processed
                 }
             }
+
+            // 3. 記錄歷史與剪貼簿
+            self.liveText = finalText
+            self.clipboardManager.recordVoiceText(finalText)
+            let item = HistoryItem(rawText: textToProcess, finalText: finalText, mode: self.currentMode)
+            self.historyItems.insert(item, at: 0)
+            self.saveHistory()
+
+            // 4. 統一進入單一系統：浮動視窗穩定停留供確認文字，點一下滑鼠立即輸入游標！
+            self.readyTextToPaste = finalText
+            self.isPendingPaste = true
+            self.isReviewingAI = false
+            self.statusMessage = "語音辨識完成！確認無誤後點一下滑鼠輸入"
         }
     }
 

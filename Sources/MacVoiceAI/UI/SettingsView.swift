@@ -71,23 +71,8 @@ public struct SettingsView: View {
                 }
             }
 
-            Section("語音結束與自動送出") {
-                Toggle("說出特定結尾詞時自動送出 (例如說「OVER」或「以上」)", isOn: $appState.triggerWordEnabled)
-                    .onChange(of: appState.triggerWordEnabled) { _ in appState.updateTriggerWordSettings() }
-
-                if appState.triggerWordEnabled {
-                    HStack {
-                        Text("結尾觸發詞：")
-                        TextField("例如 OVER 或 結束", text: $appState.triggerWord)
-                            .textFieldStyle(.roundedBorder)
-                            .onChange(of: appState.triggerWord) { _ in appState.updateTriggerWordSettings() }
-                        Text("（說話以該詞結尾自動送出並去除該詞）")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                Toggle("按下鍵盤 ↵ Enter (Return) 鍵立即送出", isOn: $appState.enterToSubmitEnabled)
+            Section("送出與確認設定") {
+                Toggle("按下鍵盤 ↵ Enter (Return) 鍵立即完成送出", isOn: $appState.enterToSubmitEnabled)
 
                 Divider()
 

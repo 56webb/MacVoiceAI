@@ -15,9 +15,7 @@ public struct FloatingHUDView: View {
 
     public var body: some View {
         VStack(spacing: 12) {
-            if appState.isReviewingAI {
-                aiReviewContentView
-            } else if appState.isPendingPaste {
+            if appState.isPendingPaste {
                 pendingPasteContentView
             } else {
                 liveRecordingContentView
@@ -314,12 +312,12 @@ public struct FloatingHUDView: View {
             // 底部操作列
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
-                    Image(systemName: "bolt.fill")
+                    Image(systemName: "checkmark.circle")
                         .font(.system(size: 10))
-                        .foregroundColor(.yellow)
-                    Text("說「OVER」或按 ↵ Enter 自動送出")
+                        .foregroundColor(.green)
+                    Text("說話完畢後按快捷鍵或點擊「完成」")
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(.white.opacity(0.7))
+                        .foregroundColor(.white.opacity(0.75))
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)

@@ -50,9 +50,9 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
     public var onTranscriptUpdate: ((String) -> Void)?
     public var onTriggerWordDetected: (() -> Void)?
 
-    /// 觸發詞設定（說出此詞自動送出，預設 "over"）
+    /// 觸發詞設定（預設關閉，防止覆蓋語音）
     public var triggerWord: String = "over"
-    public var triggerWordEnabled: Bool = true
+    public var triggerWordEnabled: Bool = false
 
     private var speechRecognizer: SFSpeechRecognizer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
