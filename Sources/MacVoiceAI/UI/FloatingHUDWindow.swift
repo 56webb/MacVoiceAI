@@ -3,9 +3,7 @@ import SwiftUI
 import Combine
 
 private final class FloatingHUDPanel: NSPanel {
-    override var canBecomeKey: Bool {
-        return true
-    }
+    override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
     override func cancelOperation(_ sender: Any?) {
@@ -19,17 +17,10 @@ private final class FloatingHUDPanel: NSPanel {
             return
         }
 
-        // 按下 Enter 鍵 (keyCode 36)
+        // 按下 Enter 鍵 (keyCode 36) 直接完成輸入並貼上
         if event.keyCode == 36 && AppState.shared.enterToSubmitEnabled {
             if AppState.shared.speechEngine.isRecording {
                 AppState.shared.stopDictation()
-                return
-            } else if AppState.shared.isPendingPaste {
-                AppState.shared.confirmAndInject()
-                return
-            } else if AppState.shared.isReviewingAI && event.modifierFlags.contains(.command) {
-                // 在 AI 審閱時支援 Command + Enter 送出
-                AppState.shared.confirmAIPaste()
                 return
             }
         }
@@ -66,12 +57,6 @@ public final class FloatingHUDController: NSObject {
             if AppState.shared.showFloatingHUD && event.keyCode == 36 && AppState.shared.enterToSubmitEnabled {
                 if AppState.shared.speechEngine.isRecording {
                     AppState.shared.stopDictation()
-                    return nil
-                } else if AppState.shared.isPendingPaste {
-                    AppState.shared.confirmAndInject()
-                    return nil
-                } else if AppState.shared.isReviewingAI && event.modifierFlags.contains(.command) {
-                    AppState.shared.confirmAIPaste()
                     return nil
                 }
             }

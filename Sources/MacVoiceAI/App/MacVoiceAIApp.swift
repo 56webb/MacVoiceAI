@@ -36,7 +36,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
-        // 提示權限
-        _ = TextInjector.checkAccessibilityPermission(prompt: false)
+        // 提示權限（若未授權則主動引導）
+        _ = TextInjector.checkAccessibilityPermission(prompt: true)
     }
 }

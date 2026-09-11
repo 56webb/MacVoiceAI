@@ -43,19 +43,12 @@ public final class AppState: ObservableObject {
             UserDefaults.standard.set(pasteMode.rawValue, forKey: "pasteMode")
         }
     }
-    @Published public var isPendingPaste: Bool = false
-    @Published public var readyTextToPaste: String = ""
 
-    // 觸發詞與 Enter 自動送出設定（預設關閉觸發詞以防覆蓋語音）
-    @Published public var triggerWordEnabled: Bool = false
-    @Published public var triggerWord: String = "OVER"
     @Published public var enterToSubmitEnabled: Bool = true
 
-    // 即時語音文字與 AI 編輯審閱狀態
+    // 即時語音文字
     @Published public var liveText: String = ""
     @Published public var originalVoiceText: String = ""
-    @Published public var editableText: String = ""
-    @Published public var isReviewingAI: Bool = false
 
     @Published public var historyItems: [HistoryItem] = []
     @Published public var statusMessage: String = "準備就緒"
@@ -94,9 +87,6 @@ public final class AppState: ObservableObject {
     }
 
     private func setupBindings() {
-        speechEngine.triggerWord = self.triggerWord
-        speechEngine.triggerWordEnabled = self.triggerWordEnabled
-
         speechEngine.onTranscriptUpdate = { [weak self] text in
             Task { @MainActor [weak self] in
                 self?.liveText = text
@@ -106,10 +96,8 @@ public final class AppState: ObservableObject {
         hotKeyManager.onHotKeyPressed = { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
-                if self.isReviewingAI {
-                    self.confirmAIPaste()
-                } else if self.isPendingPaste {
-                    self.confirmAndInject()
+                if self.speechEngine.isRecording {
+                    self.stopDictation()
                 } else if self.hotKeyManager.triggerMode == .pushToTalk {
                     self.startDictation()
                 } else {
@@ -135,16 +123,9 @@ public final class AppState: ObservableObject {
         }
     }
 
-    public func updateTriggerWordSettings() {
-        speechEngine.triggerWord = self.triggerWord
-        speechEngine.triggerWordEnabled = self.triggerWordEnabled
-    }
-
     public func toggleDictation() {
         if speechEngine.isRecording {
             stopDictation()
-        } else if isPendingPaste {
-            confirmAndInject()
         } else {
             startDictation()
         }
@@ -157,16 +138,11 @@ public final class AppState: ObservableObject {
 
         self.liveText = ""
         self.originalVoiceText = ""
-        self.editableText = ""
-        self.readyTextToPaste = ""
-        self.isReviewingAI = false
-        self.isPendingPaste = false
-        self.updateTriggerWordSettings()
 
         do {
             try speechEngine.startRecording()
             showFloatingHUD = true
-            statusMessage = "正在聆聽...（說 OVER 或按 Enter 自動送出）"
+            statusMessage = "正在聆聽...（點擊「完成輸入」或按快捷鍵送出）"
         } catch {
             statusMessage = error.localizedDescription
             showFloatingHUD = true
@@ -218,78 +194,15 @@ public final class AppState: ObservableObject {
             self.historyItems.insert(item, at: 0)
             self.saveHistory()
 
-            // 4. 統一進入單一系統：浮動視窗穩定停留供確認文字，點一下滑鼠立即輸入游標！
-            self.readyTextToPaste = finalText
-            self.isPendingPaste = true
-            self.isReviewingAI = false
-            self.statusMessage = "語音辨識完成！確認無誤後點一下滑鼠輸入"
-        }
-    }
+            // 4. 點擊完成後立即關閉視窗並貼入游標，絕不彈出第二個視窗！
+            self.showFloatingHUD = false
+            self.statusMessage = "準備就緒"
 
-    /// 直錄模式下，使用者確認文字無誤並點一下滑鼠貼入游標處（點擊按鈕、卡片或按 Enter）
-    public func confirmAndInject() {
-        guard isPendingPaste else { return }
-
-        let finalText = readyTextToPaste.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !finalText.isEmpty else {
-            cancelDictation()
-            return
-        }
-
-        isPendingPaste = false
-        showFloatingHUD = false
-        statusMessage = "準備就緒"
-
-        self.textInjector.inject(text: finalText) { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.readyTextToPaste = ""
-                self?.liveText = ""
-                self?.originalVoiceText = ""
-            }
-        }
-    }
-
-    /// 使用者確認 AI 潤飾成果並貼入游標處
-    public func confirmAIPaste() {
-        // 主動使焦點解除以確保輸入法與 NSTextView 完成 commit
-        NSApp.keyWindow?.makeFirstResponder(nil)
-
-        let finalText = editableText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !finalText.isEmpty else {
-            cancelDictation()
-            return
-        }
-
-        clipboardManager.recordVoiceText(finalText)
-
-        if !originalVoiceText.isEmpty && originalVoiceText != finalText {
-            lexiconManager.learnCorrection(original: originalVoiceText, corrected: finalText)
-        }
-
-        let item = HistoryItem(rawText: originalVoiceText, finalText: finalText, mode: currentMode)
-        historyItems.insert(item, at: 0)
-        saveHistory()
-
-        showFloatingHUD = false
-        isReviewingAI = false
-        statusMessage = "準備就緒"
-
-        self.textInjector.inject(text: finalText) { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.editableText = ""
-                self?.originalVoiceText = ""
-            }
-        }
-    }
-
-    public func retryAIPolish() {
-        guard !originalVoiceText.isEmpty else { return }
-        statusMessage = "正在重新潤飾..."
-        Task {
-            let lexiconProcessed = self.lexiconManager.applyLexicon(to: self.originalVoiceText)
-            if let processed = try? await self.llmClient.processText(text: lexiconProcessed, mode: self.currentMode) {
-                self.editableText = processed
-                self.statusMessage = "重新潤飾完成"
+            self.textInjector.inject(text: finalText) { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.liveText = ""
+                    self?.originalVoiceText = ""
+                }
             }
         }
     }
@@ -297,13 +210,9 @@ public final class AppState: ObservableObject {
     public func cancelDictation() {
         speechEngine.cancelRecording()
         showFloatingHUD = false
-        isReviewingAI = false
-        isPendingPaste = false
         statusMessage = "已取消"
         liveText = ""
-        editableText = ""
         originalVoiceText = ""
-        readyTextToPaste = ""
     }
 
     public func loadHistory() {

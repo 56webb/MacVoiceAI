@@ -48,17 +48,11 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
     }
 
     public var onTranscriptUpdate: ((String) -> Void)?
-    public var onTriggerWordDetected: (() -> Void)?
-
-    /// 觸發詞設定（預設關閉，防止覆蓋語音）
-    public var triggerWord: String = "over"
-    public var triggerWordEnabled: Bool = false
 
     private var speechRecognizer: SFSpeechRecognizer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private let audioEngine = AVAudioEngine()
-    private var hasTriggered: Bool = false
 
     public override init() {
         super.init()
@@ -147,8 +141,6 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
             audioEngine.inputNode.removeTap(onBus: 0)
         }
 
-        hasTriggered = false
-
         let inputNode = audioEngine.inputNode
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
@@ -197,36 +189,6 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
 
                 if let result = result {
                     let fullText = result.bestTranscription.formattedString
-
-                    // 檢查觸發詞（支援中文、日文「以上/おわり/オーバー」、英文「OVER」）
-                    if self.triggerWordEnabled && !self.hasTriggered {
-                        let lowered = fullText.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-                        let trigger = self.triggerWord.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-
-                        let isEndingMatch = lowered.hasSuffix(trigger) ||
-                                            lowered.hasSuffix("over") ||
-                                            lowered.hasSuffix("オーバー") ||
-                                            lowered.hasSuffix("おわり") ||
-                                            lowered.hasSuffix("以上") ||
-                                            lowered.hasSuffix("歐弗") ||
-                                            lowered.hasSuffix("噢喂")
-
-                        if isEndingMatch {
-                            self.hasTriggered = true
-                            var cleaned = fullText
-                            for suffix in [trigger, "over", "Over", "OVER", "オーバー", "おわり", "以上", "歐弗", "噢喂", " over", " Over", " OVER"] {
-                                if cleaned.hasSuffix(suffix) {
-                                    cleaned = String(cleaned.dropLast(suffix.count))
-                                    break
-                                }
-                            }
-                            self.liveTranscription = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
-                            self.onTranscriptUpdate?(self.liveTranscription)
-                            self.onTriggerWordDetected?()
-                            return
-                        }
-                    }
-
                     self.liveTranscription = fullText
                     self.onTranscriptUpdate?(fullText)
                 }
@@ -242,7 +204,7 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
         self.isRecording = true
     }
 
-    /// 停止錄音並非同步等待 SFSpeechRecognizer 處理最後音訊緩衝區，確保語音絕不落空
+    /// 停止錄音並確保語音完整結算
     public func stopRecording() async -> String {
         guard isRecording else { return liveTranscription }
 
@@ -255,9 +217,9 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
         // 2. 標記音訊緩衝結束，等待最後辨識回傳
         recognitionRequest?.endAudio()
 
-        // 給予最多 650 毫秒緩衝窗口，讓神經網路/辨識器吐出最後語音
+        // 給予極短緩衝窗口（最多 100ms），讓神經網路/辨識器吐出最後語音
         var lastSnapshot = self.liveTranscription
-        for _ in 0..<13 {
+        for _ in 0..<2 {
             try? await Task.sleep(nanoseconds: 50_000_000) // 50ms 檢查一次
             if self.liveTranscription != lastSnapshot && !self.liveTranscription.isEmpty {
                 lastSnapshot = self.liveTranscription

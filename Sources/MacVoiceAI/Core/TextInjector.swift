@@ -61,22 +61,26 @@ public final class TextInjector {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
 
-        // 2. 切換回目標 App 並強制取得焦點
-        if let app = previousApp, !app.isTerminated {
+        // 2. 切換回目標 App 並強制取得焦點（雙重保險：AppKit + AppleScript PID）
+        let targetApp = previousApp ?? NSWorkspace.shared.frontmostApplication
+        if let app = targetApp, !app.isTerminated {
             app.activate(options: .activateIgnoringOtherApps)
-        } else if let front = NSWorkspace.shared.frontmostApplication,
-                  let bid = front.bundleIdentifier,
-                  bid != Bundle.main.bundleIdentifier {
-            front.activate(options: .activateIgnoringOtherApps)
+            let pid = app.processIdentifier
+            DispatchQueue.global(qos: .userInteractive).async {
+                let actScript = "tell application \"System Events\" to set frontmost of (first process whose unix id is \(pid)) to true"
+                var err: NSDictionary?
+                NSAppleScript(source: actScript)?.executeAndReturnError(&err)
+            }
         }
 
-        // 3. 延遲 280ms 確保 WindowServer 將 Key 視窗焦點與游標閃爍完全移交給目標 App
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-            // 優先檢查輔助使用權限，若未開啟則直接透過 AppleScript 貼上
-            if !AXIsProcessTrusted() {
-                self.pasteViaAppleScript()
-            } else {
+        // 3. 延遲 180ms 確保目標 App 焦點完全就緒
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            if Self.checkAccessibilityPermission(prompt: false) {
                 self.executePasteKeystroke()
+            } else {
+                // 若尚未授權輔助使用，使用 AppleScript 作為備援方案並觸發授權提醒
+                self.pasteViaAppleScript()
+                _ = Self.checkAccessibilityPermission(prompt: true)
             }
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
@@ -89,12 +93,9 @@ public final class TextInjector {
     private func executePasteKeystroke() {
         let vKeyCode: CGKeyCode = 9 // 'v' 鍵
 
-        // 使用 .combinedSessionState 確保 Command 修飾鍵能被目標 App 正確辨識
         guard let source = CGEventSource(stateID: .combinedSessionState),
               let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: false) else {
-            // 若無法建立 CGEventSource 則使用 AppleScript 備援
-            pasteViaAppleScript()
             return
         }
 
@@ -106,14 +107,14 @@ public final class TextInjector {
         keyDown.post(tap: .cghidEventTap)
         keyDown.post(tap: .cgSessionEventTap)
 
-        // 2. 加入 25ms 物理按鍵時長（符合人類擊鍵自然時長，避免被 App 當作噪聲或漏採樣）
+        // 2. 加入 25ms 物理按鍵時長
         usleep(25_000)
 
         // 3. 發送釋放事件
         keyUp.post(tap: .cghidEventTap)
         keyUp.post(tap: .cgSessionEventTap)
 
-        print("🚀 [TextInjector] Cmd+V 注入完成 (目標: \(previousAppName), PID: \(previousApp?.processIdentifier ?? 0))")
+        print("🚀 [TextInjector] CGEvent Cmd+V 注入完成")
     }
 
     /// 備援方案：以 Unix PID 精準鎖定處理程序並執行 AppleScript 貼上
@@ -123,7 +124,7 @@ public final class TextInjector {
             scriptSource = """
             tell application "System Events"
                 set frontmost of (first process whose unix id is \(pid)) to true
-                delay 0.05
+                delay 0.03
                 keystroke "v" using command down
             end tell
             """
@@ -135,13 +136,15 @@ public final class TextInjector {
             """
         }
 
-        if let script = NSAppleScript(source: scriptSource) {
-            var error: NSDictionary?
-            script.executeAndReturnError(&error)
-            if let error = error {
-                print("⚠️ [TextInjector] AppleScript 貼上失敗: \(error)")
-            } else {
-                print("✅ [TextInjector] AppleScript 貼上成功")
+        DispatchQueue.global(qos: .userInteractive).async {
+            if let script = NSAppleScript(source: scriptSource) {
+                var error: NSDictionary?
+                script.executeAndReturnError(&error)
+                if let error = error {
+                    print("⚠️ [TextInjector] AppleScript 貼上提示: \(error)")
+                } else {
+                    print("✅ [TextInjector] AppleScript Cmd+V 貼上成功")
+                }
             }
         }
     }

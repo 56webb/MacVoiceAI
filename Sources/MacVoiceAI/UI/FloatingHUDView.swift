@@ -14,13 +14,7 @@ public struct FloatingHUDView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 12) {
-            if appState.isPendingPaste {
-                pendingPasteContentView
-            } else {
-                liveRecordingContentView
-            }
-        }
+        liveRecordingContentView
         .padding(14)
         .frame(width: 490)
         .background(
@@ -39,147 +33,6 @@ public struct FloatingHUDView: View {
         )
         .cornerRadius(18)
         .shadow(color: Color.black.opacity(0.45), radius: 25, x: 0, y: 12)
-    }
-
-    // MARK: - 辨識完成待貼上視圖（滑鼠點一下貼到游標處）
-    private var pendingPasteContentView: some View {
-        VStack(spacing: 12) {
-            // 頂部狀態列
-            HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(Color.green)
-                        .frame(width: 10, height: 10)
-                        .shadow(color: .green, radius: 5)
-                    Text("語音已就緒")
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundColor(.green)
-                }
-
-                Spacer()
-
-                Text("\(appState.readyTextToPaste.count) 字")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.7))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.white.opacity(0.12))
-                    .cornerRadius(6)
-
-                Button {
-                    appState.startDictation()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.counterclockwise")
-                            .font(.system(size: 10))
-                        Text("重新錄音")
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .foregroundColor(.white.opacity(0.8))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.white.opacity(0.15))
-                    .cornerRadius(6)
-                }
-                .buttonStyle(.plain)
-            }
-
-            // 文字內容卡片（支援直接點選卡片貼入）
-            Button(action: {
-                appState.confirmAndInject()
-            }) {
-                VStack(alignment: .leading, spacing: 6) {
-                    ScrollView {
-                        Text(appState.readyTextToPaste)
-                            .font(.system(size: 17, weight: .semibold, design: .rounded))
-                            .foregroundColor(.white)
-                            .lineSpacing(5)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                    }
-                    .frame(minHeight: 52, maxHeight: 120)
-
-                    HStack {
-                        Spacer()
-                        Text("💡 請確認文字無誤，用滑鼠點一下即可貼入游標處")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.cyan.opacity(0.9))
-                            .padding(.trailing, 8)
-                            .padding(.bottom, 4)
-                    }
-                }
-                .background(Color.black.opacity(0.35))
-                .cornerRadius(12)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.cyan.opacity(0.35), lineWidth: 1)
-                )
-            }
-            .buttonStyle(.plain)
-
-            // 底部操作列
-            HStack(spacing: 8) {
-                Button(action: {
-                    appState.cancelDictation()
-                }) {
-                    Text("取消 (ESC)")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white.opacity(0.7))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.white.opacity(0.1))
-                        .cornerRadius(8)
-                }
-                .buttonStyle(.plain)
-
-                Button(action: {
-                    let pb = NSPasteboard.general
-                    pb.clearContents()
-                    pb.setString(appState.readyTextToPaste, forType: .string)
-                    appState.statusMessage = "已複製到剪貼簿！"
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "doc.on.doc")
-                            .font(.system(size: 11))
-                        Text("複製")
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .foregroundColor(.white.opacity(0.85))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.12))
-                    .cornerRadius(8)
-                }
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                // 核心大按鈕：滑鼠點一下貼到游標上
-                Button(action: {
-                    appState.confirmAndInject()
-                }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "cursorarrow.click.2")
-                            .font(.system(size: 13, weight: .bold))
-                        Text("確認無誤，點一下貼入游標 (↵)")
-                            .font(.system(size: 13, weight: .bold))
-                    }
-                    .foregroundColor(.black)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 7)
-                    .background(
-                        LinearGradient(
-                            colors: [Color.green.opacity(0.9), Color.cyan.opacity(0.9)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .cornerRadius(8)
-                    .shadow(color: Color.green.opacity(0.3), radius: 6, x: 0, y: 2)
-                }
-                .buttonStyle(.plain)
-            }
-        }
     }
 
     // MARK: - 即時錄音內容視圖
@@ -342,153 +195,24 @@ public struct FloatingHUDView: View {
                 Button(action: {
                     appState.stopDictation()
                 }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .heavy))
-                        Text("完成 (↵)")
-                            .font(.system(size: 11, weight: .bold))
-                    }
-                    .foregroundColor(.black)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(Color.white)
-                    .cornerRadius(6)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    // MARK: - AI 潤飾審閱與直接編輯視圖
-    private var aiReviewContentView: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                HStack(spacing: 6) {
-                    Image(systemName: "wand.and.stars")
-                        .foregroundColor(.cyan)
-                    Text("AI 潤飾成果（可直接編輯修改）")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.white)
-                }
-
-                Spacer()
-
-                HStack(spacing: 8) {
-                    Text("\(appState.editableText.count) 字")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.cyan)
-
-                    Button {
-                        WindowManager.openSettingsWindow()
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 11))
-                            .foregroundColor(.white.opacity(0.75))
-                            .padding(5)
-                            .background(Color.white.opacity(0.18))
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("開啟偏好設定與調整透明度")
-                }
-            }
-
-            if !appState.originalVoiceText.isEmpty {
-                HStack(spacing: 4) {
-                    Text("🎙️ 原始：")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white.opacity(0.5))
-                    Text(appState.originalVoiceText)
-                        .font(.system(size: 11))
-                        .foregroundColor(.white.opacity(0.6))
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 4)
-            }
-
-            ZStack(alignment: .topLeading) {
-                MacReviewTextView(text: $appState.editableText) {
-                    appState.confirmAIPaste()
-                }
-                .frame(minHeight: 85, maxHeight: 150)
-                .padding(4)
-            }
-            .background(Color.black.opacity(0.45))
-            .cornerRadius(10)
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color.cyan.opacity(0.5), lineWidth: 1)
-            )
-
-            HStack(spacing: 8) {
-                Button {
-                    appState.retryAIPolish()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise")
-                        Text("重試 AI")
-                    }
-                    .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.8))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(Color.white.opacity(0.12))
-                    .cornerRadius(6)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(appState.editableText, forType: .string)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "doc.on.doc")
-                        Text("僅複製")
-                    }
-                    .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.8))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(Color.white.opacity(0.12))
-                    .cornerRadius(6)
-                }
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                Button {
-                    appState.cancelDictation()
-                } label: {
-                    Text("取消 (ESC)")
-                        .font(.system(size: 11))
-                        .foregroundColor(.white.opacity(0.7))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(Color.white.opacity(0.1))
-                        .cornerRadius(6)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    appState.confirmAIPaste()
-                } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5) {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 11, weight: .bold))
-                        Text("貼入游標處 (⌘↵)")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 13, weight: .bold))
+                        Text("完成輸入 (↵)")
+                            .font(.system(size: 13, weight: .bold))
                     }
                     .foregroundColor(.black)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 7)
                     .background(
                         LinearGradient(
-                            colors: [Color.cyan, Color.white],
+                            colors: [Color.green.opacity(0.95), Color.cyan.opacity(0.95)],
                             startPoint: .leading,
                             endPoint: .trailing
                         )
                     )
-                    .cornerRadius(7)
+                    .cornerRadius(8)
+                    .shadow(color: Color.green.opacity(0.35), radius: 6, x: 0, y: 2)
                 }
                 .buttonStyle(.plain)
             }
@@ -552,93 +276,5 @@ struct VisualEffectBlur: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
         nsView.material = material
         nsView.blendingMode = blendingMode
-    }
-}
-
-@MainActor
-struct MacReviewTextView: NSViewRepresentable {
-    @Binding var text: String
-    var onCommit: () -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(self)
-    }
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView()
-        scrollView.drawsBackground = false
-        scrollView.borderType = .noBorder
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = false
-        scrollView.autohidesScrollers = true
-
-        let textView = CustomNSTextView()
-        textView.delegate = context.coordinator
-        textView.onCommitShortcut = onCommit
-        textView.drawsBackground = false
-        textView.backgroundColor = .clear
-        textView.font = .systemFont(ofSize: 15, weight: .medium)
-        textView.textColor = .white
-        textView.insertionPointColor = .cyan
-        textView.isRichText = false
-        textView.allowsUndo = true
-        textView.isAutomaticQuoteSubstitutionEnabled = false
-        textView.isAutomaticDashSubstitutionEnabled = false
-        textView.isAutomaticTextReplacementEnabled = false
-        textView.string = text
-        textView.isEditable = true
-        textView.isSelectable = true
-
-        textView.isHorizontallyResizable = false
-        textView.isVerticallyResizable = true
-        textView.textContainer?.widthTracksTextView = true
-        textView.textContainer?.containerSize = NSSize(width: 440, height: CGFloat.greatestFiniteMagnitude)
-
-        scrollView.documentView = textView
-        return scrollView
-    }
-
-    func updateNSView(_ nsView: NSScrollView, context: Context) {
-        guard let textView = nsView.documentView as? CustomNSTextView else { return }
-        if textView.string != text && !context.coordinator.isEditing {
-            textView.string = text
-        }
-    }
-
-    class Coordinator: NSObject, NSTextViewDelegate {
-        var parent: MacReviewTextView
-        var isEditing = false
-
-        init(_ parent: MacReviewTextView) {
-            self.parent = parent
-        }
-
-        func textDidBeginEditing(_ notification: Notification) {
-            isEditing = true
-        }
-
-        func textDidChange(_ notification: Notification) {
-            guard let textView = notification.object as? NSTextView else { return }
-            parent.text = textView.string
-        }
-
-        func textDidEndEditing(_ notification: Notification) {
-            guard let textView = notification.object as? NSTextView else { return }
-            parent.text = textView.string
-            isEditing = false
-        }
-    }
-}
-
-private final class CustomNSTextView: NSTextView {
-    var onCommitShortcut: (() -> Void)?
-
-    override func keyDown(with event: NSEvent) {
-        // ⌘ + Enter 觸發確認送出
-        if event.keyCode == 36 && event.modifierFlags.contains(.command) {
-            onCommitShortcut?()
-            return
-        }
-        super.keyDown(with: event)
     }
 }
