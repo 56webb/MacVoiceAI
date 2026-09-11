@@ -65,6 +65,7 @@ public final class FloatingHUDController: NSObject {
 public struct FloatingHUDView: View {
     @ObservedObject var appState = AppState.shared
     @ObservedObject var speechEngine = SpeechEngine.shared
+    @State private var isCopied: Bool = false
 
     public var body: some View {
         VStack(spacing: 12) {
@@ -238,17 +239,22 @@ public struct FloatingHUDView: View {
                 // 手動快速複製按鈕
                 Button(action: {
                     appState.copyCurrentTextToClipboard()
+                    isCopied = true
+                    Task {
+                        try? await Task.sleep(nanoseconds: 1_800_000_000)
+                        isCopied = false
+                    }
                 }) {
                     HStack(spacing: 4) {
-                        Image(systemName: "doc.on.doc.fill")
+                        Image(systemName: isCopied ? "checkmark" : "doc.on.doc.fill")
                             .font(.system(size: 11))
-                        Text("📋 複製文字")
+                        Text(isCopied ? "✅ 已複製！" : "📋 複製文字")
                             .font(.system(size: 12, weight: .bold))
                     }
                     .foregroundColor(.white)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Color.blue.opacity(0.65))
+                    .background(isCopied ? Color.green.opacity(0.8) : Color.blue.opacity(0.65))
                     .cornerRadius(7)
                 }
                 .buttonStyle(.plain)

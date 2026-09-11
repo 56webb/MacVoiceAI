@@ -44,14 +44,15 @@ public final class HotKeyManager: ObservableObject {
     public static let shared = HotKeyManager()
 
     @Published public var triggerMode: TriggerMode = .toggle
-    @Published public var selectedVoiceHotKey: PresetVoiceHotKey = .controlSpace {
+    @Published public var selectedVoiceHotKey: PresetVoiceHotKey {
         didSet {
             hotkeyDescription = selectedVoiceHotKey.rawValue
+            UserDefaults.standard.set(selectedVoiceHotKey.rawValue, forKey: "selectedVoiceHotKey")
             registerCarbonHotKey()
         }
     }
 
-    @Published public var hotkeyDescription: String = "⌃ Control + Space"
+    @Published public var hotkeyDescription: String = "⌥ Option + Space"
 
     public var onHotKeyPressed: (() -> Void)?
     public var onHotKeyReleased: (() -> Void)?
@@ -60,6 +61,10 @@ public final class HotKeyManager: ObservableObject {
     private var eventHandler: EventHandlerRef?
 
     private init() {
+        let saved = UserDefaults.standard.string(forKey: "selectedVoiceHotKey")
+        let key = saved.flatMap(PresetVoiceHotKey.init) ?? .optionSpace
+        self.selectedVoiceHotKey = key
+        self.hotkeyDescription = key.rawValue
         registerCarbonHotKey()
     }
 

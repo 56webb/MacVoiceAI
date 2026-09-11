@@ -37,6 +37,7 @@ public final class TextInjector {
            bid != Bundle.main.bundleIdentifier {
             self.targetApp = frontmost
             self.targetAppName = frontmost.localizedName ?? ""
+            print("🎯 [TextInjector] 鎖定目標 App: \(self.targetAppName) (PID: \(frontmost.processIdentifier))")
         }
     }
 
@@ -47,7 +48,7 @@ public final class TextInjector {
         return AXIsProcessTrustedWithOptions(options)
     }
 
-    /// 核心文字注入方法：原生 AX 直接注入 ➜ 備援純淨 Cmd+V
+    /// 核心文字注入方法：無條件剪貼簿保障 ➜ 喚醒目標 App ➜ 150ms 游標焦點確認 ➜ 注入
     public func inject(text: String, completion: (() -> Void)? = nil) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -55,77 +56,62 @@ public final class TextInjector {
             return
         }
 
-        // 0. 關鍵防線：無條件第一時間寫入系統剪貼簿（確保隨手按 ⌘V 即可貼出）
+        // 1. 第一道不可撼動之防線：第一時間無條件寫入系統剪貼簿
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(trimmed, forType: .string)
+        print("📋 [TextInjector] 文字已 100% 寫入剪貼簿: \(trimmed)")
 
-        // 確保目標 App 處於前景活躍狀態
-        if let app = targetApp, !app.isTerminated {
+        // 2. 切換回目標 App，強制喚醒游標
+        let appToActivate = targetApp ?? NSWorkspace.shared.frontmostApplication
+        if let app = appToActivate, !app.isTerminated {
             app.activate(options: .activateIgnoringOtherApps)
         }
 
-        // 方案 1：優先嘗試 macOS 原生 Accessibility 直接將文字寫入游標處
-        if tryDirectAccessibilityInjection(text: trimmed) {
-            completion?()
-            return
-        }
+        // 3. 延遲 150ms 讓 WindowServer 完成視窗切換與目標文字框游標重新閃爍
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            // 優先嘗試 AppleScript System Events 發送 Cmd+V（在 macOS 上相容性最高、最不受 TCC 重編譯 Hash 失效影響）
+            let scriptSource = """
+            tell application "System Events"
+                keystroke "v" using command down
+            end tell
+            """
+            var err: NSDictionary?
+            let appleScript = NSAppleScript(source: scriptSource)
+            appleScript?.executeAndReturnError(&err)
+            if let err = err {
+                print("⚠️ [TextInjector] AppleScript 提示: \(err)，改由 CGEvent 補充發送")
+            } else {
+                print("✅ [TextInjector] AppleScript Cmd+V 成功發送至目標視窗")
+            }
 
-        // 方案 2：若目標輸入框未開放 AXSelectedText，採用純淨獨立 Cmd+V 注入
-        fallbackPasteboardInjection(text: trimmed, completion: completion)
-    }
-
-    /// 第一軌：透過 Accessibility 直接將文字置換進游標位置（零延遲、不佔剪貼簿）
-    private func tryDirectAccessibilityInjection(text: String) -> Bool {
-        let systemWide = AXUIElementCreateSystemWide()
-        var focusedElementValue: AnyObject?
-        let copyResult = AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedElementValue)
-
-        guard copyResult == .success, let focusedElement = focusedElementValue else {
-            return false
-        }
-
-        let element = focusedElement as! AXUIElement
-        let setResult = AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef)
-        return setResult == .success
-    }
-
-    /// 第二軌：純淨 Command+V 模擬貼上（徹底消除實體修飾鍵干擾）
-    private func fallbackPasteboardInjection(text: String, completion: (() -> Void)? = nil) {
-        // 1. 寫入系統剪貼簿
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
-
-        // 2. 短暫延遲 120ms 確保目標 App 取得輸入事件焦點
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            // 輔助雙重保險：發送標準 CGEvent Cmd+V
             self.executeCleanCmdV()
+
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 completion?()
             }
         }
     }
 
-    /// 發送乾淨獨立的 ⌘ + V 按鍵事件
+    /// 發送獨立乾淨的 ⌘ + V 按鍵事件
     private func executeCleanCmdV() {
         let vKeyCode: CGKeyCode = 0x09 // 'v' 鍵
 
-        // 使用 hidSystemState 避免繼承實體鍵盤上可能尚未釋放的 Control/Option 等修飾鍵
-        guard let source = CGEventSource(stateID: .hidSystemState),
+        guard let source = CGEventSource(stateID: .combinedSessionState),
               let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: false) else {
             return
         }
 
-        // 強制只設置 Command 旗標，杜絕 Control+Cmd+V 污染
+        // 明確清除其他修飾鍵，只設置 Command
         keyDown.flags = .maskCommand
         keyUp.flags = []
 
-        // 發送按下
+        keyDown.post(tap: .cghidEventTap)
         keyDown.post(tap: .cgSessionEventTap)
-        // 維持 25ms 物理按鍵時長
         usleep(25_000)
-        // 發送釋放
+        keyUp.post(tap: .cghidEventTap)
         keyUp.post(tap: .cgSessionEventTap)
     }
 }

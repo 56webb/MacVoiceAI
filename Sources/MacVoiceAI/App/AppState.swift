@@ -10,8 +10,8 @@ public final class AppState: ObservableObject {
     @Published public var liveText: String = ""
     @Published public var statusMessage: String = "準備就緒"
 
-    // 本地 LLaMA 裝置端模型設定
-    @Published public var isAIEnabled: Bool = true
+    // 本地 LLaMA 裝置端模型設定（預設關閉，優先保證純文字直錄零延遲）
+    @Published public var isAIEnabled: Bool = false
     @Published public var aiMode: AIMode = .polish
 
     public let speechEngine = SpeechEngine.shared
@@ -120,20 +120,23 @@ public final class AppState: ObservableObject {
                 return
             }
 
-            // 1. 若開啟本地 AI 潤飾且本機端側模型就緒，執行端側 LLaMA 潤飾
+            // 1. 核心底線：無條件第一時間 100% 寫入系統剪貼簿（原音文字立刻入庫）
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(finalText, forType: .string)
+            print("📋 [AppState] 原音文字已第一時間寫入剪貼簿: \(finalText)")
+
+            // 2. 若使用者有手動開啟 AI 潤飾且模型可用，才進行本機微調
             if self.isAIEnabled && self.localLLM.isLLMAvailable {
                 self.statusMessage = "🤖 本地 LLaMA (\(self.localLLM.selectedModel)) 潤飾中..."
                 if let polished = try? await self.localLLM.processText(text: finalText, mode: self.aiMode) {
                     finalText = polished
                     self.liveText = polished
+                    pb.clearContents()
+                    pb.setString(finalText, forType: .string)
+                    print("📋 [AppState] 潤飾完成更新至剪貼簿: \(finalText)")
                 }
             }
-
-            // 2. 關鍵！第一時間 100% 無條件複製至系統剪貼簿
-            let pb = NSPasteboard.general
-            pb.clearContents()
-            pb.setString(finalText, forType: .string)
-            print("📋 [AppState] 文字已成功寫入系統剪貼簿: \(finalText)")
 
             // 3. 立即隱藏 HUD 浮動視窗，無縫歸還畫面
             self.showFloatingHUD = false
