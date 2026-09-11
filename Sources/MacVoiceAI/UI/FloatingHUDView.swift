@@ -17,6 +17,8 @@ public struct FloatingHUDView: View {
         VStack(spacing: 12) {
             if appState.isReviewingAI {
                 aiReviewContentView
+            } else if appState.isPendingPaste {
+                pendingPasteContentView
             } else {
                 liveRecordingContentView
             }
@@ -39,6 +41,147 @@ public struct FloatingHUDView: View {
         )
         .cornerRadius(18)
         .shadow(color: Color.black.opacity(0.45), radius: 25, x: 0, y: 12)
+    }
+
+    // MARK: - 辨識完成待貼上視圖（滑鼠點一下貼到游標處）
+    private var pendingPasteContentView: some View {
+        VStack(spacing: 12) {
+            // 頂部狀態列
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 10, height: 10)
+                        .shadow(color: .green, radius: 5)
+                    Text("語音已就緒")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundColor(.green)
+                }
+
+                Spacer()
+
+                Text("\(appState.readyTextToPaste.count) 字")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.7))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.white.opacity(0.12))
+                    .cornerRadius(6)
+
+                Button {
+                    appState.startDictation()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 10))
+                        Text("重新錄音")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundColor(.white.opacity(0.8))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.white.opacity(0.15))
+                    .cornerRadius(6)
+                }
+                .buttonStyle(.plain)
+            }
+
+            // 文字內容卡片（支援直接點選卡片貼入）
+            Button(action: {
+                appState.confirmAndInject()
+            }) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ScrollView {
+                        Text(appState.readyTextToPaste)
+                            .font(.system(size: 17, weight: .semibold, design: .rounded))
+                            .foregroundColor(.white)
+                            .lineSpacing(5)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                    }
+                    .frame(minHeight: 52, maxHeight: 120)
+
+                    HStack {
+                        Spacer()
+                        Text("💡 提示：您可直接在目標輸入框點一下滑鼠，或點擊此處貼上")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.cyan.opacity(0.85))
+                            .padding(.trailing, 8)
+                            .padding(.bottom, 4)
+                    }
+                }
+                .background(Color.black.opacity(0.35))
+                .cornerRadius(12)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(Color.cyan.opacity(0.3), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+
+            // 底部操作列
+            HStack(spacing: 8) {
+                Button(action: {
+                    appState.cancelDictation()
+                }) {
+                    Text("取消 (ESC)")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.white.opacity(0.7))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.white.opacity(0.1))
+                        .cornerRadius(8)
+                }
+                .buttonStyle(.plain)
+
+                Button(action: {
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.setString(appState.readyTextToPaste, forType: .string)
+                    appState.statusMessage = "已複製到剪貼簿！"
+                }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 11))
+                        Text("複製")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundColor(.white.opacity(0.85))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.white.opacity(0.12))
+                    .cornerRadius(8)
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                // 核心大按鈕：滑鼠點一下貼到游標上
+                Button(action: {
+                    appState.confirmAndInject()
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "cursorarrow.click.2")
+                            .font(.system(size: 13, weight: .bold))
+                        Text("滑鼠點一下貼入游標 (↵)")
+                            .font(.system(size: 13, weight: .bold))
+                    }
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 7)
+                    .background(
+                        LinearGradient(
+                            colors: [Color.green.opacity(0.9), Color.cyan.opacity(0.9)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .cornerRadius(8)
+                    .shadow(color: Color.green.opacity(0.3), radius: 6, x: 0, y: 2)
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 
     // MARK: - 即時錄音內容視圖

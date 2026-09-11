@@ -88,6 +88,15 @@ public struct SettingsView: View {
                 }
 
                 Toggle("按下鍵盤 ↵ Enter (Return) 鍵立即送出", isOn: $appState.enterToSubmitEnabled)
+
+                Divider()
+
+                Picker("文字送出方式", selection: $appState.pasteMode) {
+                    ForEach(PasteMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.radioGroup)
             }
 
             Section("快捷鍵設定") {

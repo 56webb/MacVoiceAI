@@ -19,10 +19,13 @@ private final class FloatingHUDPanel: NSPanel {
             return
         }
 
-        // 錄音中按下 Enter 鍵 (keyCode 36) 完成錄音
+        // 按下 Enter 鍵 (keyCode 36)
         if event.keyCode == 36 && AppState.shared.enterToSubmitEnabled {
             if AppState.shared.speechEngine.isRecording {
                 AppState.shared.stopDictation()
+                return
+            } else if AppState.shared.isPendingPaste {
+                AppState.shared.confirmAndInject()
                 return
             } else if AppState.shared.isReviewingAI && event.modifierFlags.contains(.command) {
                 // 在 AI 審閱時支援 Command + Enter 送出
@@ -63,6 +66,9 @@ public final class FloatingHUDController: NSObject {
             if AppState.shared.showFloatingHUD && event.keyCode == 36 && AppState.shared.enterToSubmitEnabled {
                 if AppState.shared.speechEngine.isRecording {
                     AppState.shared.stopDictation()
+                    return nil
+                } else if AppState.shared.isPendingPaste {
+                    AppState.shared.confirmAndInject()
                     return nil
                 } else if AppState.shared.isReviewingAI && event.modifierFlags.contains(.command) {
                     AppState.shared.confirmAIPaste()

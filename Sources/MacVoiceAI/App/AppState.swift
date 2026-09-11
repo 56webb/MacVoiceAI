@@ -20,6 +20,13 @@ public struct HistoryItem: Identifiable, Codable {
     }
 }
 
+public enum PasteMode: String, CaseIterable, Identifiable, Codable {
+    case clickToPaste = "滑鼠點一下貼到游標處 (推薦)"
+    case autoPaste = "錄音結束自動貼入游標"
+
+    public var id: String { rawValue }
+}
+
 @MainActor
 public final class AppState: ObservableObject {
     public static let shared = AppState()
@@ -29,6 +36,15 @@ public final class AppState: ObservableObject {
     @Published public var showSettings: Bool = false
     @Published public var showHistory: Bool = false
     @Published public var autoPaste: Bool = true
+
+    // 送出模式（預設：滑鼠點一下貼到游標處）
+    @Published public var pasteMode: PasteMode {
+        didSet {
+            UserDefaults.standard.set(pasteMode.rawValue, forKey: "pasteMode")
+        }
+    }
+    @Published public var isPendingPaste: Bool = false
+    @Published public var readyTextToPaste: String = ""
 
     // 觸發詞與 Enter 自動送出設定
     @Published public var triggerWordEnabled: Bool = true
@@ -60,10 +76,14 @@ public final class AppState: ObservableObject {
 
     private let historyFileURL: URL
     private var cancellables = Set<AnyCancellable>()
+    private var globalMouseMonitor: Any?
 
     private init() {
         let savedOpacity = UserDefaults.standard.object(forKey: "hudOpacity") as? Double
         self.hudOpacity = savedOpacity ?? 0.85
+
+        let savedPasteMode = UserDefaults.standard.string(forKey: "pasteMode")
+        self.pasteMode = savedPasteMode.flatMap(PasteMode.init) ?? .clickToPaste
 
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let dir = appSupport.appendingPathComponent("MacVoiceAI", isDirectory: true)
@@ -100,6 +120,8 @@ public final class AppState: ObservableObject {
                 guard let self = self else { return }
                 if self.isReviewingAI {
                     self.confirmAIPaste()
+                } else if self.isPendingPaste {
+                    self.confirmAndInject()
                 } else if self.hotKeyManager.triggerMode == .pushToTalk {
                     self.startDictation()
                 } else {
@@ -133,6 +155,8 @@ public final class AppState: ObservableObject {
     public func toggleDictation() {
         if speechEngine.isRecording {
             stopDictation()
+        } else if isPendingPaste {
+            confirmAndInject()
         } else {
             startDictation()
         }
@@ -141,12 +165,15 @@ public final class AppState: ObservableObject {
     public func startDictation() {
         guard !speechEngine.isRecording else { return }
 
+        removeOneShotMouseClickListener()
         textInjector.captureTargetApp()
 
         self.liveText = ""
         self.originalVoiceText = ""
         self.editableText = ""
+        self.readyTextToPaste = ""
         self.isReviewingAI = false
+        self.isPendingPaste = false
         self.updateTriggerWordSettings()
 
         do {
@@ -200,7 +227,7 @@ public final class AppState: ObservableObject {
                 self.isReviewingAI = true
                 self.statusMessage = "AI 潤飾完成，可直接修改或按 Enter 貼上"
             } else {
-                // 直錄模式：先收起 HUD，立即聚焦目標 App 並注入文字
+                // 直錄模式
                 self.liveText = lexiconProcessed
                 self.clipboardManager.recordVoiceText(lexiconProcessed)
 
@@ -208,15 +235,72 @@ public final class AppState: ObservableObject {
                 self.historyItems.insert(item, at: 0)
                 self.saveHistory()
 
-                self.showFloatingHUD = false
-                self.statusMessage = "準備就緒"
+                if self.pasteMode == .clickToPaste {
+                    // 滑鼠點一下貼到游標處模式：保留 HUD 視窗並啟動點擊監聽
+                    self.readyTextToPaste = lexiconProcessed
+                    self.isPendingPaste = true
+                    self.statusMessage = "語音已就緒！滑鼠點一下貼入游標"
+                    self.setupOneShotMouseClickListener()
+                } else {
+                    // 自動貼上模式：立即關閉 HUD 並注入文字
+                    self.showFloatingHUD = false
+                    self.statusMessage = "準備就緒"
 
-                if self.autoPaste {
-                    self.textInjector.inject(text: lexiconProcessed)
+                    if self.autoPaste {
+                        self.textInjector.inject(text: lexiconProcessed)
+                    }
+                    self.liveText = ""
                 }
-
-                self.liveText = ""
             }
+        }
+    }
+
+    /// 直錄模式下，使用者確認並貼入游標處（滑鼠點擊輸入框、點擊 HUD 按鈕或按 Enter）
+    public func confirmAndInject() {
+        removeOneShotMouseClickListener()
+        guard isPendingPaste else { return }
+
+        let finalText = readyTextToPaste.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !finalText.isEmpty else {
+            cancelDictation()
+            return
+        }
+
+        isPendingPaste = false
+        showFloatingHUD = false
+        statusMessage = "準備就緒"
+
+        self.textInjector.inject(text: finalText) { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.readyTextToPaste = ""
+                self?.liveText = ""
+                self?.originalVoiceText = ""
+            }
+        }
+    }
+
+    /// 設定單次滑鼠點擊監聽：當使用者在目標輸入框點擊時自動貼上
+    private func setupOneShotMouseClickListener() {
+        removeOneShotMouseClickListener()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self = self, self.isPendingPaste else { return }
+
+            self.globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self = self, self.isPendingPaste else { return }
+                    // 偵測到使用者在外部目標視窗點擊滑鼠，稍候 120ms 游標定位後自動貼上
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    self.confirmAndInject()
+                }
+            }
+        }
+    }
+
+    private func removeOneShotMouseClickListener() {
+        if let monitor = globalMouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            globalMouseMonitor = nil
         }
     }
 
@@ -266,13 +350,16 @@ public final class AppState: ObservableObject {
     }
 
     public func cancelDictation() {
+        removeOneShotMouseClickListener()
         speechEngine.cancelRecording()
         showFloatingHUD = false
         isReviewingAI = false
+        isPendingPaste = false
         statusMessage = "已取消"
         liveText = ""
         editableText = ""
         originalVoiceText = ""
+        readyTextToPaste = ""
     }
 
     public func loadHistory() {
