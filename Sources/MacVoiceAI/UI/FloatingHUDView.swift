@@ -103,9 +103,9 @@ public struct FloatingHUDView: View {
 
                     HStack {
                         Spacer()
-                        Text("💡 提示：您可直接在目標輸入框點一下滑鼠，或點擊此處貼上")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(.cyan.opacity(0.85))
+                        Text("💡 請確認文字無誤，用滑鼠點一下即可貼入游標處")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(.cyan.opacity(0.9))
                             .padding(.trailing, 8)
                             .padding(.bottom, 4)
                     }
@@ -114,7 +114,7 @@ public struct FloatingHUDView: View {
                 .cornerRadius(12)
                 .overlay(
                     RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.cyan.opacity(0.3), lineWidth: 1)
+                        .stroke(Color.cyan.opacity(0.35), lineWidth: 1)
                 )
             }
             .buttonStyle(.plain)
@@ -163,7 +163,7 @@ public struct FloatingHUDView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "cursorarrow.click.2")
                             .font(.system(size: 13, weight: .bold))
-                        Text("滑鼠點一下貼入游標 (↵)")
+                        Text("確認無誤，點一下貼入游標 (↵)")
                             .font(.system(size: 13, weight: .bold))
                     }
                     .foregroundColor(.black)

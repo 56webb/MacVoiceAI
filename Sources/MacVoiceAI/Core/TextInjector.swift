@@ -70,8 +70,8 @@ public final class TextInjector {
             front.activate(options: .activateIgnoringOtherApps)
         }
 
-        // 3. 延遲 160ms 確保 WindowServer 將 Key 視窗焦點完全移交給目標 App
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+        // 3. 延遲 280ms 確保 WindowServer 將 Key 視窗焦點與游標閃爍完全移交給目標 App
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
             // 優先檢查輔助使用權限，若未開啟則直接透過 AppleScript 貼上
             if !AXIsProcessTrusted() {
                 self.pasteViaAppleScript()
@@ -79,7 +79,7 @@ public final class TextInjector {
                 self.executePasteKeystroke()
             }
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                 completion?()
             }
         }
@@ -98,15 +98,19 @@ public final class TextInjector {
             return
         }
 
-        // 精準設置 Command 鍵 flag，keyUp 不帶 mask 以確保按鍵完全釋放
+        // 精準設置 Command 鍵 flag
         keyDown.flags = .maskCommand
         keyUp.flags = []
 
-        // 全域發送至 HID 事件匯流排與 Session 匯流排，確保各類 App 均能接收
+        // 1. 發送按下事件
         keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
-
         keyDown.post(tap: .cgSessionEventTap)
+
+        // 2. 加入 25ms 物理按鍵時長（符合人類擊鍵自然時長，避免被 App 當作噪聲或漏採樣）
+        usleep(25_000)
+
+        // 3. 發送釋放事件
+        keyUp.post(tap: .cghidEventTap)
         keyUp.post(tap: .cgSessionEventTap)
 
         print("🚀 [TextInjector] Cmd+V 注入完成 (目標: \(previousAppName), PID: \(previousApp?.processIdentifier ?? 0))")
