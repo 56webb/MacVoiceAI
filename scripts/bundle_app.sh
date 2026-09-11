@@ -37,9 +37,9 @@ cat << 'PLIST' > "$CONTENTS_DIR/Info.plist"
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.1.0</string>
+    <string>1.1.1</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
@@ -57,7 +57,11 @@ cat << 'PLIST' > "$CONTENTS_DIR/Info.plist"
 PLIST
 
 echo "✍️ 正在進行 Ad-Hoc 程式碼簽署..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+if [ -f "$PROJECT_DIR/MacVoiceAI.entitlements" ]; then
+    codesign --force --deep --sign - --entitlements "$PROJECT_DIR/MacVoiceAI.entitlements" "$APP_BUNDLE"
+else
+    codesign --force --deep --sign - "$APP_BUNDLE"
+fi
 
 echo "✅ $APP_NAME.app 打包與簽署完成！路徑：$APP_BUNDLE"
 

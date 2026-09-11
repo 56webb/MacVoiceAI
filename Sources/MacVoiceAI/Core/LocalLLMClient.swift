@@ -24,6 +24,7 @@ public enum ProcessingMode: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+@MainActor
 public final class LocalLLMClient: ObservableObject {
     public static let shared = LocalLLMClient()
 
@@ -87,20 +88,26 @@ public final class LocalLLMClient: ObservableObject {
         request.timeoutInterval = 2.0
 
         URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
-            DispatchQueue.main.async {
+            Task { @MainActor in
+                guard let self = self else { return }
                 if let data = data,
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let models = json["models"] as? [[String: Any]] {
                     let names = models.compactMap { $0["name"] as? String }
                     if !names.isEmpty {
-                        self?.availableModels = names
-                        if !(self?.availableModels.contains(self?.selectedModel ?? "") ?? false) {
-                            self?.selectedModel = names.first ?? ""
+                        self.availableModels = names
+                        if !names.contains(self.selectedModel) {
+                            // 優先挑選包含 qwen 的可用模型（如 qwen2.5:3b），否則選擇第一個可用模型
+                            if let qwen = names.first(where: { $0.lowercased().contains("qwen") }) {
+                                self.selectedModel = qwen
+                            } else {
+                                self.selectedModel = names.first ?? ""
+                            }
                         }
                     }
-                    self?.isLLMAvailable = true
+                    self.isLLMAvailable = true
                 } else {
-                    self?.isLLMAvailable = false
+                    self.isLLMAvailable = false
                 }
             }
         }.resume()
@@ -156,9 +163,9 @@ public final class LocalLLMClient: ObservableObject {
 
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
-        await MainActor.run { self.isProcessing = true }
+        self.isProcessing = true
         defer {
-            Task { @MainActor in self.isProcessing = false }
+            self.isProcessing = false
         }
 
         let (data, response) = try await URLSession.shared.data(for: request)

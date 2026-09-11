@@ -30,6 +30,7 @@ public enum RecognitionLanguage: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+@MainActor
 public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
     public static let shared = SpeechEngine()
 
@@ -71,7 +72,7 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
 
     public func checkPermissions() {
         SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 switch authStatus {
                 case .authorized:
                     self?.checkMicrophonePermission()
@@ -89,7 +90,7 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
             self.permissionAuthorized = true
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
-                DispatchQueue.main.async {
+                Task { @MainActor in
                     self?.permissionAuthorized = granted
                     if !granted {
                         self?.errorMessage = "麥克風權限未開啟。"
@@ -133,8 +134,15 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
 
         inputNode.removeTap(onBus: 0)
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
-            self?.recognitionRequest?.append(buffer)
-            self?.calculateAudioLevel(buffer: buffer)
+            guard let self = self else { return }
+            self.recognitionRequest?.append(buffer)
+            if let level = Self.computeAudioLevel(buffer: buffer) {
+                Task { @MainActor in
+                    if self.isRecording {
+                        self.audioLevel = level
+                    }
+                }
+            }
         }
 
         audioEngine.prepare()
@@ -145,11 +153,12 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
         }
 
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            guard let self = self else { return }
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
 
-            if let result = result {
-                let fullText = result.bestTranscription.formattedString
-                DispatchQueue.main.async {
+                if let result = result {
+                    let fullText = result.bestTranscription.formattedString
+
                     // 檢查觸發詞（支援中文、日文「以上/おわり/オーバー」、英文「OVER」）
                     if self.triggerWordEnabled && !self.hasTriggered {
                         let lowered = fullText.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
@@ -164,6 +173,7 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
                                             lowered.hasSuffix("噢喂")
 
                         if isEndingMatch {
+                            self.hasTriggered = true
                             var cleaned = fullText
                             for suffix in [trigger, "over", "Over", "OVER", "オーバー", "おわり", "以上", "歐弗", "噢喂", " over", " Over", " OVER"] {
                                 if cleaned.hasSuffix(suffix) {
@@ -173,7 +183,6 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
                             }
                             self.liveTranscription = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
                             self.onTranscriptUpdate?(self.liveTranscription)
-                            self.hasTriggered = true
                             self.onTriggerWordDetected?()
                             return
                         }
@@ -182,11 +191,9 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
                     self.liveTranscription = fullText
                     self.onTranscriptUpdate?(fullText)
                 }
-            }
 
-            if error != nil || (result?.isFinal ?? false) {
-                if let error = error, self.isRecording {
-                    DispatchQueue.main.async {
+                if error != nil || (result?.isFinal ?? false) {
+                    if let error = error, self.isRecording {
                         self.errorMessage = error.localizedDescription
                     }
                 }
@@ -224,20 +231,19 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
         self.audioLevel = 0.0
     }
 
-    private func calculateAudioLevel(buffer: AVAudioPCMBuffer) {
-        guard let channelData = buffer.floatChannelData?[0] else { return }
-        let channelDataArray = Array(UnsafeBufferPointer(start: channelData, count: Int(buffer.frameLength)))
+    nonisolated private static func computeAudioLevel(buffer: AVAudioPCMBuffer) -> Float? {
+        guard let channelData = buffer.floatChannelData?[0] else { return nil }
+        let frameCount = Int(buffer.frameLength)
+        guard frameCount > 0 else { return nil }
+
+        let channelDataArray = Array(UnsafeBufferPointer(start: channelData, count: frameCount))
 
         var sum: Float = 0
         for sample in channelDataArray {
             sum += sample * sample
         }
-        let rms = sqrt(sum / Float(buffer.frameLength))
+        let rms = sqrt(sum / Float(frameCount))
         let boosted = pow(rms * 15.0, 0.6)
-        let level = max(0.05, min(1.0, boosted))
-
-        DispatchQueue.main.async {
-            self.audioLevel = level
-        }
+        return max(0.05, min(1.0, boosted))
     }
 }

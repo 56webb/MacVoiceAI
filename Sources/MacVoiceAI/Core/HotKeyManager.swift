@@ -78,6 +78,7 @@ public enum TriggerMode: String, CaseIterable, Identifiable {
     public var id: String { rawValue }
 }
 
+@MainActor
 public final class HotKeyManager: ObservableObject {
     public static let shared = HotKeyManager()
 
@@ -111,7 +112,15 @@ public final class HotKeyManager: ObservableObject {
     }
 
     deinit {
-        unregisterCarbonHotKeys()
+        if let voiceHotKeyRef = voiceHotKeyRef {
+            UnregisterEventHotKey(voiceHotKeyRef)
+        }
+        if let clipboardHotKeyRef = clipboardHotKeyRef {
+            UnregisterEventHotKey(clipboardHotKeyRef)
+        }
+        if let eventHandler = eventHandler {
+            RemoveEventHandler(eventHandler)
+        }
     }
 
     /// 使用 GetEventDispatcherTarget 註冊系統級雙全域快捷鍵
@@ -140,17 +149,17 @@ public final class HotKeyManager: ObservableObject {
             let eventKind = GetEventKind(event)
             if hotKeyID.id == 1001 { // 語音輸入熱鍵
                 if eventKind == UInt32(kEventHotKeyPressed) {
-                    DispatchQueue.main.async {
+                    Task { @MainActor in
                         HotKeyManager.shared.onHotKeyPressed?()
                     }
                 } else if eventKind == UInt32(kEventHotKeyReleased) {
-                    DispatchQueue.main.async {
+                    Task { @MainActor in
                         HotKeyManager.shared.onHotKeyReleased?()
                     }
                 }
             } else if hotKeyID.id == 1002 { // 剪貼簿熱鍵
                 if eventKind == UInt32(kEventHotKeyPressed) {
-                    DispatchQueue.main.async {
+                    Task { @MainActor in
                         HotKeyManager.shared.onClipboardHotKeyPressed?()
                     }
                 }

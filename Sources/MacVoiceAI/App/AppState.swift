@@ -67,6 +67,7 @@ public final class AppState: ObservableObject {
 
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let dir = appSupport.appendingPathComponent("MacVoiceAI", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
         self.historyFileURL = dir.appendingPathComponent("history.json")
 
         loadHistory()

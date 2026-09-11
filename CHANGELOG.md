@@ -4,6 +4,27 @@
 
 ---
 
+## [1.1.1] - 2026-09-11
+
+### 🐛 關鍵錯誤修復 (Critical Bug Fixes)
+- **修復 SpeechEngine 線程安全違規導致的 EXC_BAD_ACCESS 閃退問題**：
+  - 將 `SpeechEngine`、`LocalLLMClient`、`HotKeyManager`、`TextInjector` 全面標記 `@MainActor` 嚴格隔離。
+  - 將音訊音量 RMS 計算抽離為 `nonisolated` 靜態方法，音訊 Tap 高頻回調不再跨線程直接存取或競爭修改主線程 `@Published` 屬性。
+  - `SFSpeechRecognitionTask` 回調全面安全分發至主線程處理，防止與 SwiftUI View 產生 Data Race。
+- **修復觸發詞（OVER）檢查的 Race Condition**：
+  - 將 `triggerWordEnabled` 與 `hasTriggered` 檢查和設定納入主線程原子操作，避免觸發詞被重複觸發。
+- **修復 TextInjector CGEvent 雙重貼上 Bug**：
+  - 修正備援貼上邏輯，避免在以 PID 貼上後又無條件發送全域 `cghidEventTap` 造成重複文字注入。
+- **修復 Ollama 模型自動匹配**：
+  - `LocalLLMClient` 自動偵測本機 Ollama 已安裝模型，若預設模型不在清單中，自動匹配推薦模型（如 `qwen2.5:3b` 等），避免 AI 潤飾默默失敗。
+- **強化檔案儲存目錄建立防護**：
+  - `AppState` 在存取 `history.json` 之前自動確保應用程式支援目錄（Application Support/MacVoiceAI）已存在。
+- **系統 API 相容性優化與 Entitlements 強化**：
+  - 更新已過時的 `activate(options:)` 與 `NSApp.activate(ignoringOtherApps: true)` 為相容現代 macOS 的規範寫法。
+  - 新增 `MacVoiceAI.entitlements` 明確聲明麥克風與語音辨識權限，打包簽署時自動載入。
+
+---
+
 ## [1.1.0] - 2026-08-31
 
 ### ✨ 新增功能 (Added)

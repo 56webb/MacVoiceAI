@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Carbon
 
+@MainActor
 public final class TextInjector {
     public static let shared = TextInjector()
 
@@ -23,7 +24,7 @@ public final class TextInjector {
 
     /// 檢查輔助使用權限
     @discardableResult
-    public static func checkAccessibilityPermission(prompt: Bool = false) -> Bool {
+    public nonisolated static func checkAccessibilityPermission(prompt: Bool = false) -> Bool {
         let options: NSDictionary = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt]
         return AXIsProcessTrustedWithOptions(options)
     }
@@ -39,7 +40,11 @@ public final class TextInjector {
 
         // 2. 切換回目標 App
         if let app = previousApp, !app.isTerminated {
-            app.activate(options: .activateIgnoringOtherApps)
+            if #available(macOS 14.0, *) {
+                app.activate()
+            } else {
+                app.activate(options: .activateIgnoringOtherApps)
+            }
         }
 
         // 3. 延遲 200ms 確保目標視窗已成為焦點且完全就緒
@@ -99,9 +104,9 @@ public final class TextInjector {
         if let pid = previousApp?.processIdentifier {
             keyDown.postToPid(pid)
             keyUp.postToPid(pid)
+        } else {
+            keyDown.post(tap: .cghidEventTap)
+            keyUp.post(tap: .cghidEventTap)
         }
-
-        keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
     }
 }
