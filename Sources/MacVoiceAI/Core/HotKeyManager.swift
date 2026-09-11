@@ -53,11 +53,14 @@ public final class HotKeyManager: ObservableObject {
     }
 
     @Published public var hotkeyDescription: String = "⌥ Option + Space"
+    @Published public var clipboardHotkeyDescription: String = "⇧⌘V"
 
     public var onHotKeyPressed: (() -> Void)?
     public var onHotKeyReleased: (() -> Void)?
+    public var onClipboardHotKeyPressed: (() -> Void)?
 
     private var voiceHotKeyRef: EventHotKeyRef?
+    private var clipboardHotKeyRef: EventHotKeyRef?
     private var eventHandler: EventHandlerRef?
 
     private init() {
@@ -71,6 +74,9 @@ public final class HotKeyManager: ObservableObject {
     deinit {
         if let voiceHotKeyRef = voiceHotKeyRef {
             UnregisterEventHotKey(voiceHotKeyRef)
+        }
+        if let clipboardHotKeyRef = clipboardHotKeyRef {
+            UnregisterEventHotKey(clipboardHotKeyRef)
         }
         if let eventHandler = eventHandler {
             RemoveEventHandler(eventHandler)
@@ -111,6 +117,12 @@ public final class HotKeyManager: ObservableObject {
                         HotKeyManager.shared.onHotKeyReleased?()
                     }
                 }
+            } else if hotKeyID.id == 1002 {
+                if eventKind == UInt32(kEventHotKeyPressed) {
+                    Task { @MainActor in
+                        HotKeyManager.shared.onClipboardHotKeyPressed?()
+                    }
+                }
             }
 
             return noErr
@@ -127,6 +139,7 @@ public final class HotKeyManager: ObservableObject {
             &eventHandler
         )
 
+        // 1. 語音輸入快捷鍵 (預設 ⌥ Option + Space)
         let voiceHotKeyID = EventHotKeyID(signature: OSType(0x4D564149), id: 1001)
         RegisterEventHotKey(
             selectedVoiceHotKey.keyCode,
@@ -136,12 +149,27 @@ public final class HotKeyManager: ObservableObject {
             0,
             &voiceHotKeyRef
         )
+
+        // 2. 智慧剪貼簿快捷鍵 (預設 ⇧⌘V)
+        let clipboardHotKeyID = EventHotKeyID(signature: OSType(0x4D564149), id: 1002)
+        RegisterEventHotKey(
+            UInt32(kVK_ANSI_V),
+            UInt32(cmdKey | shiftKey),
+            clipboardHotKeyID,
+            target,
+            0,
+            &clipboardHotKeyRef
+        )
     }
 
     public func unregisterCarbonHotKey() {
         if let voiceHotKeyRef = voiceHotKeyRef {
             UnregisterEventHotKey(voiceHotKeyRef)
             self.voiceHotKeyRef = nil
+        }
+        if let clipboardHotKeyRef = clipboardHotKeyRef {
+            UnregisterEventHotKey(clipboardHotKeyRef)
+            self.clipboardHotKeyRef = nil
         }
         if let eventHandler = eventHandler {
             RemoveEventHandler(eventHandler)

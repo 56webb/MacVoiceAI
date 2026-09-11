@@ -55,6 +55,13 @@ public final class AppState: ObservableObject {
                 }
             }
         }
+
+        // 剪貼簿快捷鍵監聽 (⇧⌘V)
+        hotKeyManager.onClipboardHotKeyPressed = {
+            Task { @MainActor in
+                ClipboardManager.shared.toggleClipboardWindow()
+            }
+        }
     }
 
     public func toggleDictation() {
@@ -98,6 +105,7 @@ public final class AppState: ObservableObject {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(trimmed, forType: .string)
+        ClipboardManager.shared.recordVoiceText(trimmed)
         self.statusMessage = "✅ 已成功複製！隨時可按 ⌘V 貼上"
     }
 
@@ -120,10 +128,11 @@ public final class AppState: ObservableObject {
                 return
             }
 
-            // 1. 核心底線：無條件第一時間 100% 寫入系統剪貼簿（原音文字立刻入庫）
+            // 1. 核心底線：無條件第一時間 100% 寫入系統剪貼簿與智慧剪貼簿歷史（原音文字立刻入庫）
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setString(finalText, forType: .string)
+            ClipboardManager.shared.recordVoiceText(finalText)
             print("📋 [AppState] 原音文字已第一時間寫入剪貼簿: \(finalText)")
 
             // 2. 若使用者有手動開啟 AI 潤飾且模型可用，才進行本機微調
@@ -134,6 +143,7 @@ public final class AppState: ObservableObject {
                     self.liveText = polished
                     pb.clearContents()
                     pb.setString(finalText, forType: .string)
+                    ClipboardManager.shared.recordVoiceText(finalText)
                     print("📋 [AppState] 潤飾完成更新至剪貼簿: \(finalText)")
                 }
             }

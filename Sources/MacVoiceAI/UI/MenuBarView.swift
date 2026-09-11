@@ -19,6 +19,16 @@ public struct MenuBarView: View {
                 }
             }
 
+            Button {
+                ClipboardManager.shared.toggleClipboardWindow()
+            } label: {
+                HStack {
+                    Image(systemName: "doc.on.clipboard.fill")
+                        .foregroundColor(.cyan)
+                    Text("開啟智慧剪貼簿 (\(hotKeyManager.clipboardHotkeyDescription))")
+                }
+            }
+
             Divider()
 
             // 辨識語言切換
