@@ -1,42 +1,72 @@
 import SwiftUI
+import AppKit
 
+// MARK: - 專利級不奪取焦點懸浮面板 (Non-Activating Panel)
+private final class FloatingHUDPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        AppState.shared.cancelDictation()
+    }
+}
+
+// MARK: - 懸浮控制器
+@MainActor
+public final class FloatingHUDController: NSObject {
+    public static let shared = FloatingHUDController()
+
+    private var panel: NSPanel?
+
+    private override init() {
+        super.init()
+    }
+
+    public func showHUD() {
+        if panel == nil {
+            let contentView = FloatingHUDView()
+            let hostingController = NSHostingController(rootView: contentView)
+
+            let p = FloatingHUDPanel(
+                contentRect: NSRect(x: 0, y: 0, width: 490, height: 210),
+                styleMask: [.nonactivatingPanel, .borderless],
+                backing: .buffered,
+                defer: false
+            )
+
+            p.contentViewController = hostingController
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.level = .floating
+            p.hasShadow = true
+            p.isMovableByWindowBackground = true
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+            self.panel = p
+        }
+
+        if let screen = NSScreen.main {
+            let screenRect = screen.visibleFrame
+            let x = screenRect.midX - 245
+            let y = screenRect.minY + 140
+            panel?.setFrameOrigin(NSPoint(x: x, y: y))
+        }
+
+        panel?.orderFrontRegardless()
+    }
+
+    public func hideHUD() {
+        panel?.orderOut(nil)
+    }
+}
+
+// MARK: - 懸浮視窗 SwiftUI View
 @MainActor
 public struct FloatingHUDView: View {
-    @ObservedObject var appState: AppState
-    @ObservedObject var speechEngine: SpeechEngine
-    @ObservedObject var llmClient: LocalLLMClient
-
-    @MainActor
-    public init(appState: AppState) {
-        self.appState = appState
-        self.speechEngine = appState.speechEngine
-        self.llmClient = appState.llmClient
-    }
+    @ObservedObject var appState = AppState.shared
+    @ObservedObject var speechEngine = SpeechEngine.shared
 
     public var body: some View {
-        liveRecordingContentView
-        .padding(14)
-        .frame(width: 490)
-        .background(
-            ZStack {
-                VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(
-                        LinearGradient(
-                            colors: [Color.cyan.opacity(0.4), Color.purple.opacity(0.3)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-            }
-        )
-        .cornerRadius(18)
-        .shadow(color: Color.black.opacity(0.45), radius: 25, x: 0, y: 12)
-    }
-
-    // MARK: - 即時錄音內容視圖
-    private var liveRecordingContentView: some View {
         VStack(spacing: 12) {
             // 頂部狀態列
             HStack(spacing: 8) {
@@ -44,13 +74,13 @@ public struct FloatingHUDView: View {
                     if speechEngine.isRecording {
                         Circle()
                             .fill(Color.red.opacity(0.4))
-                            .frame(width: 20, height: 20)
+                            .frame(width: 18, height: 18)
                             .scaleEffect(CGFloat(1.0 + speechEngine.audioLevel * 0.8))
                             .animation(.easeOut(duration: 0.1), value: speechEngine.audioLevel)
                     }
                     Circle()
                         .fill(speechEngine.isRecording ? Color.red : Color.green)
-                        .frame(width: 10, height: 10)
+                        .frame(width: 9, height: 9)
                         .shadow(color: speechEngine.isRecording ? .red : .clear, radius: 4)
                 }
 
@@ -60,7 +90,7 @@ public struct FloatingHUDView: View {
 
                 Spacer()
 
-                // 語言快速切換
+                // 語言快速切換選單
                 Menu {
                     ForEach(RecognitionLanguage.allCases) { lang in
                         Button {
@@ -83,114 +113,61 @@ public struct FloatingHUDView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
-
-                // 模式標籤
-                Menu {
-                    ForEach(ProcessingMode.allCases) { mode in
-                        Button {
-                            appState.currentMode = mode
-                        } label: {
-                            Label(mode.rawValue, systemImage: mode.icon)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: appState.currentMode.icon)
-                            .font(.system(size: 11))
-                        Text(appState.currentMode.rawValue)
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(Color.white.opacity(0.2))
-                    .cornerRadius(8)
-                    .foregroundColor(.white)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-
-                // 偏好設定快速按鈕
-                Button {
-                    WindowManager.openSettingsWindow()
-                } label: {
-                    Image(systemName: "gearshape.fill")
-                        .font(.system(size: 11))
-                        .foregroundColor(.white.opacity(0.75))
-                        .padding(5)
-                        .background(Color.white.opacity(0.18))
-                        .clipShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("開啟偏好設定與調整透明度")
             }
 
-            // 動態音波
+            // 音波動畫
             if speechEngine.isRecording {
-                WaveformView(audioLevel: speechEngine.audioLevel)
-                    .frame(height: 38)
-                    .padding(.vertical, 2)
+                HUDWaveformView(audioLevel: speechEngine.audioLevel)
+                    .frame(height: 32)
             }
 
-            // 即時轉錄文字流
-            VStack(alignment: .leading, spacing: 6) {
+            // 即時文字流
+            VStack(alignment: .leading, spacing: 4) {
                 let displayText = !appState.liveText.isEmpty ? appState.liveText : speechEngine.liveTranscription
 
                 if displayText.isEmpty {
                     HStack(spacing: 8) {
                         Image(systemName: "waveform.and.mic")
-                            .font(.system(size: 16))
+                            .font(.system(size: 15))
                             .foregroundColor(.cyan)
-                        Text(speechEngine.isRecording ? "正在聆聽 (\(speechEngine.selectedLanguage.rawValue))... 請說話" : "辨識結果將顯示於此")
+                        Text("正在聆聽中... 請直接說話")
                             .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(.white.opacity(0.7))
+                            .foregroundColor(.white.opacity(0.65))
                     }
-                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .padding(.horizontal, 10)
                 } else {
                     ScrollView {
                         Text(displayText)
-                            .font(.system(size: 18, weight: .semibold, design: .rounded))
+                            .font(.system(size: 17, weight: .semibold, design: .rounded))
                             .foregroundColor(.white)
-                            .lineSpacing(5)
+                            .lineSpacing(4)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(8)
                     }
-                    .frame(minHeight: 48, maxHeight: 120)
+                    .frame(minHeight: 46, maxHeight: 110)
                 }
             }
             .padding(4)
-            .background(Color.black.opacity(0.4))
+            .background(Color.black.opacity(0.42))
             .cornerRadius(12)
 
             // 底部操作列
             HStack(spacing: 8) {
-                HStack(spacing: 4) {
-                    Image(systemName: "checkmark.circle")
-                        .font(.system(size: 10))
-                        .foregroundColor(.green)
-                    Text("說話完畢後按快捷鍵或點擊「完成」")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(.white.opacity(0.75))
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(Color.white.opacity(0.1))
-                .cornerRadius(5)
-
-                Spacer()
-
                 Button(action: {
                     appState.cancelDictation()
                 }) {
                     Text("取消 (ESC)")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white.opacity(0.7))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.white.opacity(0.1))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.white.opacity(0.75))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.12))
                         .cornerRadius(6)
                 }
                 .buttonStyle(.plain)
+
+                Spacer()
 
                 Button(action: {
                     appState.stopDictation()
@@ -217,18 +194,37 @@ public struct FloatingHUDView: View {
                 .buttonStyle(.plain)
             }
         }
+        .padding(14)
+        .frame(width: 490)
+        .background(
+            ZStack {
+                HUDVisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
+                RoundedRectangle(cornerRadius: 18)
+                    .stroke(
+                        LinearGradient(
+                            colors: [Color.cyan.opacity(0.4), Color.purple.opacity(0.3)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+            }
+        )
+        .cornerRadius(18)
+        .shadow(color: Color.black.opacity(0.45), radius: 25, x: 0, y: 12)
     }
 }
 
+// MARK: - 彩色音波視圖
 @MainActor
-struct WaveformView: View {
+struct HUDWaveformView: View {
     let audioLevel: Float
 
     var body: some View {
         HStack(spacing: 3.5) {
             ForEach(0..<28) { index in
                 let h = calculateHeight(for: index)
-                RoundedRectangle(cornerRadius: 2.5)
+                RoundedRectangle(cornerRadius: 2)
                     .fill(
                         LinearGradient(
                             colors: [
@@ -251,17 +247,16 @@ struct WaveformView: View {
         let total = 28.0
         let center = total / 2.0
         let dist = abs(Double(index) - center)
-
         let bellCurve = exp(-pow(dist / (center * 0.55), 2.0))
-        let dynamicGain = CGFloat(audioLevel) * CGFloat(bellCurve) * 36.0
-        let jitter = CGFloat.random(in: -3.0...3.0) * CGFloat(audioLevel)
-
-        return max(5.0, min(38.0, 5.0 + dynamicGain + jitter))
+        let dynamicGain = CGFloat(audioLevel) * CGFloat(bellCurve) * 30.0
+        let jitter = CGFloat.random(in: -2.0...2.0) * CGFloat(audioLevel)
+        return max(4.0, min(32.0, 4.0 + dynamicGain + jitter))
     }
 }
 
+// MARK: - 毛玻璃效果封裝
 @MainActor
-struct VisualEffectBlur: NSViewRepresentable {
+struct HUDVisualEffectBlur: NSViewRepresentable {
     var material: NSVisualEffectView.Material
     var blendingMode: NSVisualEffectView.BlendingMode
 

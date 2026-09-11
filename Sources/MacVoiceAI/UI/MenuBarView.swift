@@ -5,8 +5,7 @@ import AppKit
 public struct MenuBarView: View {
     @ObservedObject var appState: AppState = .shared
     @ObservedObject var speechEngine: SpeechEngine = .shared
-    @ObservedObject var llmClient: LocalLLMClient = .shared
-    @ObservedObject var clipboardManager: ClipboardManager = .shared
+    @ObservedObject var hotKeyManager: HotKeyManager = .shared
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -16,16 +15,7 @@ public struct MenuBarView: View {
                 HStack {
                     Image(systemName: speechEngine.isRecording ? "stop.circle.fill" : "mic.circle.fill")
                         .foregroundColor(speechEngine.isRecording ? .red : .accentColor)
-                    Text(speechEngine.isRecording ? "停止語音輸入" : "開始語音輸入 (\(appState.hotKeyManager.hotkeyDescription))")
-                }
-            }
-
-            Button {
-                clipboardManager.toggleClipboardWindow()
-            } label: {
-                HStack {
-                    Image(systemName: "doc.on.clipboard.fill")
-                    Text("開啟智慧剪貼簿 (\(appState.hotKeyManager.clipboardHotkeyDescription))")
+                    Text(speechEngine.isRecording ? "停止語音輸入" : "開始語音輸入 (\(hotKeyManager.hotkeyDescription))")
                 }
             }
 
@@ -53,20 +43,19 @@ public struct MenuBarView: View {
 
             Divider()
 
-            // 模式快速切換
-            Text("輸入模式")
+            // 快捷鍵設置
+            Text("語音輸入快捷鍵")
                 .font(.caption)
                 .foregroundColor(.secondary)
 
-            ForEach(ProcessingMode.allCases) { mode in
+            ForEach(PresetVoiceHotKey.allCases) { hotkey in
                 Button {
-                    appState.currentMode = mode
+                    hotKeyManager.selectedVoiceHotKey = hotkey
                 } label: {
                     HStack {
-                        Image(systemName: mode.icon)
-                        Text(mode.rawValue)
+                        Text(hotkey.rawValue)
                         Spacer()
-                        if appState.currentMode == mode {
+                        if hotKeyManager.selectedVoiceHotKey == hotkey {
                             Image(systemName: "checkmark")
                         }
                     }
@@ -75,16 +64,11 @@ public struct MenuBarView: View {
 
             Divider()
 
+            // 輔助使用權限引導
             Button {
-                WindowManager.openSettingsWindow()
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
             } label: {
-                Label("偏好設定與詞庫...", systemImage: "gearshape")
-            }
-
-            Button {
-                WindowManager.openHistoryWindow()
-            } label: {
-                Label("辨識歷史與修正學習...", systemImage: "clock.arrow.circlepath")
+                Label("檢查系統輔助使用權限...", systemImage: "hand.raised.fill")
             }
 
             Divider()

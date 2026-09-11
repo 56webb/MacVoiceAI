@@ -6,12 +6,12 @@ import Carbon
 public final class TextInjector {
     public static let shared = TextInjector()
 
-    /// 記錄使用者在開啟語音輸入前的前景焦點應用程式
-    public var previousApp: NSRunningApplication?
-    public var previousAppName: String = ""
+    /// 記錄使用者在開啟語音輸入時的前台應用程式
+    public var targetApp: NSRunningApplication?
+    public var targetAppName: String = ""
 
     private init() {
-        // 全時追蹤使用者最新切換的第三方應用程式，確保焦點鎖定永遠準確
+        // 全時追蹤使用者最新啟用的第三方應用程式
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
@@ -22,130 +22,108 @@ public final class TextInjector {
                 if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                    let bid = app.bundleIdentifier,
                    bid != Bundle.main.bundleIdentifier {
-                    self.previousApp = app
-                    self.previousAppName = app.localizedName ?? ""
+                    self.targetApp = app
+                    self.targetAppName = app.localizedName ?? ""
                 }
             }
         }
         captureTargetApp()
     }
 
-    /// 記錄當前使用者正在使用的應用程式
+    /// 鎖定當前聚焦的目標應用程式
     public func captureTargetApp() {
-        let frontmost = NSWorkspace.shared.frontmostApplication
-        if let frontmost = frontmost,
+        if let frontmost = NSWorkspace.shared.frontmostApplication,
            let bid = frontmost.bundleIdentifier,
            bid != Bundle.main.bundleIdentifier {
-            self.previousApp = frontmost
-            self.previousAppName = frontmost.localizedName ?? ""
-            print("🎯 [TextInjector] 鎖定目標 App: \(self.previousAppName) (PID: \(frontmost.processIdentifier))")
+            self.targetApp = frontmost
+            self.targetAppName = frontmost.localizedName ?? ""
         }
     }
 
-    /// 檢查輔助使用權限
+    /// 檢查並引導使用者開啟 macOS 輔助使用權限
     @discardableResult
     public nonisolated static func checkAccessibilityPermission(prompt: Bool = false) -> Bool {
         let options: NSDictionary = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt]
         return AXIsProcessTrustedWithOptions(options)
     }
 
-    /// 精準注入文字到目標 App 游標處
+    /// 核心文字注入方法：原生 AX 直接注入 ➜ 備援純淨 Cmd+V
     public func inject(text: String, completion: (() -> Void)? = nil) {
-        guard !text.isEmpty else {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
             completion?()
             return
         }
 
+        // 確保目標 App 處於前景活躍狀態
+        if let app = targetApp, !app.isTerminated {
+            app.activate(options: .activateIgnoringOtherApps)
+        }
+
+        // 方案 1：優先嘗試 macOS 原生 Accessibility 直接將文字寫入游標處
+        if tryDirectAccessibilityInjection(text: trimmed) {
+            // 備份一份至剪貼簿方便使用者重複使用
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(trimmed, forType: .string)
+            completion?()
+            return
+        }
+
+        // 方案 2：若目標輸入框未開放 AXSelectedText，採用純淨獨立 Cmd+V 注入
+        fallbackPasteboardInjection(text: trimmed, completion: completion)
+    }
+
+    /// 第一軌：透過 Accessibility 直接將文字置換進游標位置（零延遲、不佔剪貼簿）
+    private func tryDirectAccessibilityInjection(text: String) -> Bool {
+        let systemWide = AXUIElementCreateSystemWide()
+        var focusedElementValue: AnyObject?
+        let copyResult = AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedElementValue)
+
+        guard copyResult == .success, let focusedElement = focusedElementValue else {
+            return false
+        }
+
+        let element = focusedElement as! AXUIElement
+        let setResult = AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef)
+        return setResult == .success
+    }
+
+    /// 第二軌：純淨 Command+V 模擬貼上（徹底消除實體修飾鍵干擾）
+    private func fallbackPasteboardInjection(text: String, completion: (() -> Void)? = nil) {
         // 1. 寫入系統剪貼簿
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
 
-        // 2. 切換回目標 App 並強制取得焦點（雙重保險：AppKit + AppleScript PID）
-        let targetApp = previousApp ?? NSWorkspace.shared.frontmostApplication
-        if let app = targetApp, !app.isTerminated {
-            app.activate(options: .activateIgnoringOtherApps)
-            let pid = app.processIdentifier
-            DispatchQueue.global(qos: .userInteractive).async {
-                let actScript = "tell application \"System Events\" to set frontmost of (first process whose unix id is \(pid)) to true"
-                var err: NSDictionary?
-                NSAppleScript(source: actScript)?.executeAndReturnError(&err)
-            }
-        }
-
-        // 3. 延遲 180ms 確保目標 App 焦點完全就緒
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-            if Self.checkAccessibilityPermission(prompt: false) {
-                self.executePasteKeystroke()
-            } else {
-                // 若尚未授權輔助使用，使用 AppleScript 作為備援方案並觸發授權提醒
-                self.pasteViaAppleScript()
-                _ = Self.checkAccessibilityPermission(prompt: true)
-            }
-
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+        // 2. 短暫延遲 120ms 確保目標 App 取得輸入事件焦點
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            self.executeCleanCmdV()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 completion?()
             }
         }
     }
 
-    /// 工業級 CGEvent 按鍵注入（與 Maccy、Raycast 相同標準）
-    private func executePasteKeystroke() {
-        let vKeyCode: CGKeyCode = 9 // 'v' 鍵
+    /// 發送乾淨獨立的 ⌘ + V 按鍵事件
+    private func executeCleanCmdV() {
+        let vKeyCode: CGKeyCode = 0x09 // 'v' 鍵
 
-        guard let source = CGEventSource(stateID: .combinedSessionState),
+        // 使用 hidSystemState 避免繼承實體鍵盤上可能尚未釋放的 Control/Option 等修飾鍵
+        guard let source = CGEventSource(stateID: .hidSystemState),
               let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: false) else {
             return
         }
 
-        // 精準設置 Command 鍵 flag
+        // 強制只設置 Command 旗標，杜絕 Control+Cmd+V 污染
         keyDown.flags = .maskCommand
         keyUp.flags = []
 
-        // 1. 發送按下事件
-        keyDown.post(tap: .cghidEventTap)
+        // 發送按下
         keyDown.post(tap: .cgSessionEventTap)
-
-        // 2. 加入 25ms 物理按鍵時長
+        // 維持 25ms 物理按鍵時長
         usleep(25_000)
-
-        // 3. 發送釋放事件
-        keyUp.post(tap: .cghidEventTap)
+        // 發送釋放
         keyUp.post(tap: .cgSessionEventTap)
-
-        print("🚀 [TextInjector] CGEvent Cmd+V 注入完成")
-    }
-
-    /// 備援方案：以 Unix PID 精準鎖定處理程序並執行 AppleScript 貼上
-    private func pasteViaAppleScript() {
-        let scriptSource: String
-        if let pid = previousApp?.processIdentifier {
-            scriptSource = """
-            tell application "System Events"
-                set frontmost of (first process whose unix id is \(pid)) to true
-                delay 0.03
-                keystroke "v" using command down
-            end tell
-            """
-        } else {
-            scriptSource = """
-            tell application "System Events"
-                keystroke "v" using command down
-            end tell
-            """
-        }
-
-        DispatchQueue.global(qos: .userInteractive).async {
-            if let script = NSAppleScript(source: scriptSource) {
-                var error: NSDictionary?
-                script.executeAndReturnError(&error)
-                if let error = error {
-                    print("⚠️ [TextInjector] AppleScript 貼上提示: \(error)")
-                } else {
-                    print("✅ [TextInjector] AppleScript Cmd+V 貼上成功")
-                }
-            }
-        }
     }
 }

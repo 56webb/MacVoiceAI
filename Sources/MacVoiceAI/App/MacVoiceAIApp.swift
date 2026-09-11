@@ -12,10 +12,6 @@ struct MacVoiceAIApp: App {
             MenuBarView()
         }
         .menuBarExtraStyle(.menu)
-
-        Settings {
-            SettingsView()
-        }
     }
 }
 
@@ -24,7 +20,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // 設定 HUD 聯動監聽
+        // 設定 HUD 懸浮視窗顯示聯動
         AppState.shared.$showFloatingHUD
             .receive(on: DispatchQueue.main)
             .sink { show in
@@ -36,7 +32,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
-        // 提示權限（若未授權則主動引導）
+        // 啟動時主動檢查輔助使用權限
         _ = TextInjector.checkAccessibilityPermission(prompt: true)
     }
 }

@@ -1,98 +1,34 @@
 import Foundation
-import SwiftUI
 import Combine
-
-public struct HistoryItem: Identifiable, Codable {
-    public var id: UUID = UUID()
-    public var rawText: String
-    public var finalText: String
-    public var mode: ProcessingMode
-    public var timestamp: Date = Date()
-    public var correctedText: String?
-
-    public init(id: UUID = UUID(), rawText: String, finalText: String, mode: ProcessingMode, timestamp: Date = Date(), correctedText: String? = nil) {
-        self.id = id
-        self.rawText = rawText
-        self.finalText = finalText
-        self.mode = mode
-        self.timestamp = timestamp
-        self.correctedText = correctedText
-    }
-}
-
-public enum PasteMode: String, CaseIterable, Identifiable, Codable {
-    case clickToPaste = "滑鼠點一下貼到游標處 (推薦)"
-    case autoPaste = "錄音結束自動貼入游標"
-
-    public var id: String { rawValue }
-}
+import AppKit
 
 @MainActor
 public final class AppState: ObservableObject {
     public static let shared = AppState()
 
-    @Published public var currentMode: ProcessingMode = .raw
     @Published public var showFloatingHUD: Bool = false
-    @Published public var showSettings: Bool = false
-    @Published public var showHistory: Bool = false
-    @Published public var autoPaste: Bool = true
-
-    // 送出模式（預設：滑鼠點一下貼到游標處）
-    @Published public var pasteMode: PasteMode {
-        didSet {
-            UserDefaults.standard.set(pasteMode.rawValue, forKey: "pasteMode")
-        }
-    }
-
-    @Published public var enterToSubmitEnabled: Bool = true
-
-    // 即時語音文字
     @Published public var liveText: String = ""
-    @Published public var originalVoiceText: String = ""
-
-    @Published public var historyItems: [HistoryItem] = []
     @Published public var statusMessage: String = "準備就緒"
 
-    // 浮動視窗外觀與透明度設定 (0.2 ~ 1.0)
-    @Published public var hudOpacity: Double {
-        didSet {
-            UserDefaults.standard.set(hudOpacity, forKey: "hudOpacity")
-        }
-    }
-
     public let speechEngine = SpeechEngine.shared
-    public let lexiconManager = LexiconManager.shared
-    public let llmClient = LocalLLMClient.shared
     public let hotKeyManager = HotKeyManager.shared
     public let textInjector = TextInjector.shared
-    public let clipboardManager = ClipboardManager.shared
 
-    private let historyFileURL: URL
     private var cancellables = Set<AnyCancellable>()
 
     private init() {
-        let savedOpacity = UserDefaults.standard.object(forKey: "hudOpacity") as? Double
-        self.hudOpacity = savedOpacity ?? 0.85
-
-        let savedPasteMode = UserDefaults.standard.string(forKey: "pasteMode")
-        self.pasteMode = savedPasteMode.flatMap(PasteMode.init) ?? .clickToPaste
-
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = appSupport.appendingPathComponent("MacVoiceAI", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
-        self.historyFileURL = dir.appendingPathComponent("history.json")
-
-        loadHistory()
         setupBindings()
     }
 
     private func setupBindings() {
+        // 語音即時轉錄文字流同步
         speechEngine.onTranscriptUpdate = { [weak self] text in
             Task { @MainActor [weak self] in
                 self?.liveText = text
             }
         }
 
+        // 全域快捷鍵監聽
         hotKeyManager.onHotKeyPressed = { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
@@ -114,13 +50,6 @@ public final class AppState: ObservableObject {
                 }
             }
         }
-
-        hotKeyManager.onClipboardHotKeyPressed = { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.textInjector.captureTargetApp()
-                self?.clipboardManager.toggleClipboardWindow()
-            }
-        }
     }
 
     public func toggleDictation() {
@@ -134,20 +63,20 @@ public final class AppState: ObservableObject {
     public func startDictation() {
         guard !speechEngine.isRecording else { return }
 
+        // 1. 立即捕捉當前前台輸入框目標
         textInjector.captureTargetApp()
 
         self.liveText = ""
-        self.originalVoiceText = ""
+        self.statusMessage = "正在聆聽... 請說話"
 
         do {
             try speechEngine.startRecording()
             showFloatingHUD = true
-            statusMessage = "正在聆聽...（點擊「完成輸入」或按快捷鍵送出）"
         } catch {
-            statusMessage = error.localizedDescription
-            showFloatingHUD = true
+            self.statusMessage = error.localizedDescription
+            self.showFloatingHUD = true
             Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
                 if !self.speechEngine.isRecording {
                     self.showFloatingHUD = false
                     self.statusMessage = "準備就緒"
@@ -158,50 +87,24 @@ public final class AppState: ObservableObject {
 
     public func stopDictation() {
         guard speechEngine.isRecording else { return }
-        statusMessage = "正在完成辨識..."
+        statusMessage = "正在輸入..."
 
         Task { @MainActor in
             let rawTranscript = await self.speechEngine.stopRecording()
-            let textToProcess = !rawTranscript.isEmpty ? rawTranscript : self.liveText
-            self.originalVoiceText = textToProcess
+            let finalText = !rawTranscript.isEmpty ? rawTranscript : self.liveText
 
-            guard !textToProcess.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                self.statusMessage = "⚠️ 未偵測到清晰語音，請確認麥克風或再試一次"
-                try? await Task.sleep(nanoseconds: 1_600_000_000)
-                if !self.speechEngine.isRecording {
-                    self.showFloatingHUD = false
-                    self.statusMessage = "準備就緒"
-                }
-                return
-            }
-
-            // 1. 智慧詞庫替換
-            let lexiconProcessed = self.lexiconManager.applyLexicon(to: textToProcess)
-
-            // 2. 智慧潤飾處理（若非直錄模式且本機 LLM 就緒）
-            var finalText = lexiconProcessed
-            if self.currentMode != .raw && self.llmClient.isLLMAvailable {
-                self.statusMessage = "AI 正在潤飾中..."
-                if let processed = try? await self.llmClient.processText(text: lexiconProcessed, mode: self.currentMode) {
-                    finalText = processed
-                }
-            }
-
-            // 3. 記錄歷史與剪貼簿
-            self.liveText = finalText
-            self.clipboardManager.recordVoiceText(finalText)
-            let item = HistoryItem(rawText: textToProcess, finalText: finalText, mode: self.currentMode)
-            self.historyItems.insert(item, at: 0)
-            self.saveHistory()
-
-            // 4. 點擊完成後立即關閉視窗並貼入游標，絕不彈出第二個視窗！
+            // 立即隱藏 HUD 浮動視窗，無縫歸還畫面
             self.showFloatingHUD = false
             self.statusMessage = "準備就緒"
 
+            guard !finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return
+            }
+
+            // 100% 注入目標應用程式之游標處（AX 直接注入 + 備援獨立 Cmd+V）
             self.textInjector.inject(text: finalText) { [weak self] in
                 Task { @MainActor [weak self] in
                     self?.liveText = ""
-                    self?.originalVoiceText = ""
                 }
             }
         }
@@ -212,25 +115,5 @@ public final class AppState: ObservableObject {
         showFloatingHUD = false
         statusMessage = "已取消"
         liveText = ""
-        originalVoiceText = ""
-    }
-
-    public func loadHistory() {
-        if FileManager.default.fileExists(atPath: historyFileURL.path),
-           let data = try? Data(contentsOf: historyFileURL),
-           let decoded = try? JSONDecoder().decode([HistoryItem].self, from: data) {
-            self.historyItems = decoded
-        }
-    }
-
-    public func saveHistory() {
-        if let data = try? JSONEncoder().encode(historyItems) {
-            try? data.write(to: historyFileURL)
-        }
-    }
-
-    public func clearHistory() {
-        historyItems.removeAll()
-        saveHistory()
     }
 }
