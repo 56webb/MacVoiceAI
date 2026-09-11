@@ -154,7 +154,15 @@ public final class AppState: ObservableObject {
             showFloatingHUD = true
             statusMessage = "正在聆聽...（說 OVER 或按 Enter 自動送出）"
         } catch {
-            statusMessage = "啟動失敗: \(error.localizedDescription)"
+            statusMessage = error.localizedDescription
+            showFloatingHUD = true
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                if !self.speechEngine.isRecording {
+                    self.showFloatingHUD = false
+                    self.statusMessage = "準備就緒"
+                }
+            }
         }
     }
 

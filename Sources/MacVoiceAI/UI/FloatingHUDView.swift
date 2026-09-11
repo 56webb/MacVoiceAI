@@ -1,5 +1,6 @@
 import SwiftUI
 
+@MainActor
 public struct FloatingHUDView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var speechEngine: SpeechEngine
@@ -354,6 +355,7 @@ public struct FloatingHUDView: View {
     }
 }
 
+@MainActor
 struct WaveformView: View {
     let audioLevel: Float
 
@@ -393,6 +395,7 @@ struct WaveformView: View {
     }
 }
 
+@MainActor
 struct VisualEffectBlur: NSViewRepresentable {
     var material: NSVisualEffectView.Material
     var blendingMode: NSVisualEffectView.BlendingMode
@@ -411,6 +414,7 @@ struct VisualEffectBlur: NSViewRepresentable {
     }
 }
 
+@MainActor
 struct MacReviewTextView: NSViewRepresentable {
     @Binding var text: String
     var onCommit: () -> Void

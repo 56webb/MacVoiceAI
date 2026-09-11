@@ -1,5 +1,6 @@
 import SwiftUI
 
+@MainActor
 public struct SettingsView: View {
     @ObservedObject var appState: AppState = .shared
     @ObservedObject var lexiconManager: LexiconManager = .shared

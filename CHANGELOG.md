@@ -4,6 +4,19 @@
 
 ---
 
+## [1.1.2] - 2026-09-12
+
+### 🐛 關鍵錯誤修復 (Critical Bug Fixes)
+- **徹底修復 SwiftUI View 缺乏 `@MainActor` 導致的 EXC_BAD_ACCESS 閃退（根因解決）**：
+  - 將所有 SwiftUI 視圖結構（`FloatingHUDView`、`MenuBarView`、`SettingsView`、`HistoryView`、`ClipboardView`、`WaveformView`、`VisualEffectBlur`、`MacReviewTextView`、`ClipboardEntryRow`）全面宣告為 `@MainActor`。
+  - 根除編譯器在 AppKit layout / sizeThatFits 與 NSMenu 繪製週期中因非 Task Context 呼叫 `@MainActor` 屬性時插入動態檢查而觸發的 `swift_getObjectType` NULL 指標崩潰。
+- **徹底修復無麥克風設備時 AVAudioEngine 拋出 NSException 閃退問題**：
+  - 在 `SpeechEngine.startRecording()` 前置透過 CoreAudio（`kAudioHardwarePropertyDefaultInputDevice`）檢查系統是否有可用的音訊輸入硬體（例如 Mac mini 未接麥克風情況）。
+  - 將音訊 Tap 格式由錯誤的 `outputFormat(forBus: 0)` 修正為正確的硬體輸入端格式 `inputFormat(forBus: 0)`，杜絕 `Failed to create tap due to format mismatch` 拋出 Objective-C NSException 炸裂。
+  - 當系統未連接麥克風時，優雅在 HUD 與狀態列顯示「未偵測到麥克風輸入設備，請連接麥克風或耳機後再試」，2.5 秒後自動隱藏，保護程式穩定不崩潰。
+
+---
+
 ## [1.1.1] - 2026-09-11
 
 ### 🐛 關鍵錯誤修復 (Critical Bug Fixes)

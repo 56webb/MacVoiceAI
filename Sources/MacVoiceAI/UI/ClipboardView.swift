@@ -1,5 +1,6 @@
 import SwiftUI
 
+@MainActor
 public struct ClipboardView: View {
     @ObservedObject var clipboardManager: ClipboardManager = .shared
     @State private var selectedTab: Int = 0 // 0: 最愛, 1: 全部, 2: 語音, 3: 手動
@@ -236,6 +237,7 @@ public struct ClipboardView: View {
 }
 
 /// 每一列紀錄視圖（支援 ⭐ 收藏與一鍵貼上）
+@MainActor
 struct ClipboardEntryRow: View {
     let entry: ClipboardEntry
     let isFavorite: Bool

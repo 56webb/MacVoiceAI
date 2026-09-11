@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 
+@MainActor
 public struct MenuBarView: View {
     @ObservedObject var appState: AppState = .shared
     @ObservedObject var speechEngine: SpeechEngine = .shared

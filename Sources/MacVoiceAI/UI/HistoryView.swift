@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 
+@MainActor
 public struct HistoryView: View {
     @ObservedObject var appState: AppState = .shared
     @ObservedObject var lexiconManager: LexiconManager = .shared

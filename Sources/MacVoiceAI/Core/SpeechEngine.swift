@@ -2,6 +2,7 @@ import Foundation
 import Speech
 import AVFoundation
 import Combine
+import CoreAudio
 
 public enum RecognitionLanguage: String, CaseIterable, Identifiable, Codable {
     case traditionalChinese = "繁體中文 (台灣)"
@@ -103,8 +104,35 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
         }
     }
 
+    /// 檢查系統是否存在有效的音訊輸入（麥克風）設備
+    public static func hasAudioInputDevice() -> Bool {
+        var deviceID = AudioDeviceID(0)
+        var propertyAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var dataSize = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject),
+            &propertyAddress,
+            0,
+            nil,
+            &dataSize,
+            &deviceID
+        )
+        return status == noErr && deviceID != 0
+    }
+
     public func startRecording() throws {
         if isRecording { return }
+
+        // 1. 硬體前置防護：若系統無音訊輸入設備（如未接麥克風的 Mac mini），提早安全攔截
+        guard Self.hasAudioInputDevice() else {
+            let msg = "未偵測到麥克風輸入設備，請連接麥克風或耳機後再試。"
+            self.errorMessage = msg
+            throw NSError(domain: "SpeechEngine", code: 101, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
 
         if recognitionTask != nil {
             recognitionTask?.cancel()
@@ -127,9 +155,12 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
         self.liveTranscription = ""
         self.errorMessage = nil
 
-        let recordingFormat = inputNode.outputFormat(forBus: 0)
+        // 2. 正確取得麥克風硬體輸入端格式（而非 outputFormat），避免格式不符拋出 NSException
+        let recordingFormat = inputNode.inputFormat(forBus: 0)
         guard recordingFormat.sampleRate > 0 && recordingFormat.channelCount > 0 else {
-            throw NSError(domain: "SpeechEngine", code: 1, userInfo: [NSLocalizedDescriptionKey: "無法取得麥克風輸入格式"])
+            let msg = "無法取得有效的麥克風輸入格式，請檢查音訊輸入設定。"
+            self.errorMessage = msg
+            throw NSError(domain: "SpeechEngine", code: 102, userInfo: [NSLocalizedDescriptionKey: msg])
         }
 
         inputNode.removeTap(onBus: 0)
