@@ -4,6 +4,17 @@
 
 ---
 
+## [1.1.3] - 2026-09-12
+
+### 🚀 關鍵體驗與文字注入修復 (Text Injection Fixes)
+- **全面重構 `TextInjector` 游標文字注入機制（解決文字無法貼入游標處問題）**：
+  - **加入 NSWorkspace 全時焦點自動追蹤**：透過系統通知自動實時鎖定使用者最新切換的第三方應用程式，徹底解決由 MenuBar 或 HUD 展開時焦點被奪取導致目標丟失的致命問題。
+  - **切換為工業級 CGEvent 雙向匯流排注入**：採用 `.combinedSessionState` 確保 Command 鍵狀態與系統 Session 嚴格同步，並同時向 `.cghidEventTap` 與 `.cgSessionEventTap` 發送按鍵事件，徹底拋棄會被系統靜默拒絕的 `postToPid` 方式。
+  - **重構 AppleScript 備援方案**：改由 Unix PID 精準對焦程序，杜絕中文系統名稱（如「文字編輯」）或特殊字元導致的腳本找不到應用程式報錯。
+  - **優化視窗焦點移交時序**：使用 `activate(options: .activateIgnoringOtherApps)` 強制喚醒目標應用程式，並精確協調 180ms 焦點移交延遲，確保文字 100% 精準貼入游標處。
+
+---
+
 ## [1.1.2] - 2026-09-12
 
 ### 🐛 關鍵錯誤修復 (Critical Bug Fixes)

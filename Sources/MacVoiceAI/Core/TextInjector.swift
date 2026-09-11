@@ -8,17 +8,37 @@ public final class TextInjector {
 
     /// 記錄使用者在開啟語音輸入前的前景焦點應用程式
     public var previousApp: NSRunningApplication?
-    private var previousAppName: String = ""
+    public var previousAppName: String = ""
 
-    private init() {}
+    private init() {
+        // 全時追蹤使用者最新切換的第三方應用程式，確保焦點鎖定永遠準確
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                   let bid = app.bundleIdentifier,
+                   bid != Bundle.main.bundleIdentifier {
+                    self.previousApp = app
+                    self.previousAppName = app.localizedName ?? ""
+                }
+            }
+        }
+        captureTargetApp()
+    }
 
     /// 記錄當前使用者正在使用的應用程式
     public func captureTargetApp() {
         let frontmost = NSWorkspace.shared.frontmostApplication
-        if let frontmost = frontmost, frontmost.bundleIdentifier != Bundle.main.bundleIdentifier {
+        if let frontmost = frontmost,
+           let bid = frontmost.bundleIdentifier,
+           bid != Bundle.main.bundleIdentifier {
             self.previousApp = frontmost
             self.previousAppName = frontmost.localizedName ?? ""
-            print("🎯 鎖定目標 App: \(previousAppName) (PID: \(frontmost.processIdentifier))")
+            print("🎯 [TextInjector] 鎖定目標 App: \(self.previousAppName) (PID: \(frontmost.processIdentifier))")
         }
     }
 
@@ -29,84 +49,88 @@ public final class TextInjector {
         return AXIsProcessTrustedWithOptions(options)
     }
 
-    /// 精準注入文字到目標 App
+    /// 精準注入文字到目標 App 游標處
     public func inject(text: String, completion: (() -> Void)? = nil) {
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty else {
+            completion?()
+            return
+        }
 
         // 1. 寫入系統剪貼簿
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
 
-        // 2. 切換回目標 App
+        // 2. 切換回目標 App 並強制取得焦點
         if let app = previousApp, !app.isTerminated {
-            if #available(macOS 14.0, *) {
-                app.activate()
-            } else {
-                app.activate(options: .activateIgnoringOtherApps)
-            }
+            app.activate(options: .activateIgnoringOtherApps)
         }
 
-        // 3. 延遲 200ms 確保目標視窗已成為焦點且完全就緒
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            // 使用 AppleScript 主動指定目標 App 並貼上（最可靠的方式）
-            self.pasteViaAppleScript(targetAppName: self.previousAppName)
-            completion?()
-        }
-    }
+        // 3. 延遲 180ms 確保 WindowServer 將 Key 視窗焦點完全移交給目標 App
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            // 優先執行工業級 CGEvent 貼上
+            self.executePasteKeystroke()
 
-    /// 最可靠方案：透過 AppleScript 指定 App 名稱，並執行 keystroke
-    private func pasteViaAppleScript(targetAppName: String) {
-        // 先嘗試以目標 App 名稱激活+貼上
-        let script1Source: String
-        if !targetAppName.isEmpty {
-            script1Source = """
-            tell application "\(targetAppName)" to activate
-            delay 0.1
-            tell application "System Events"
-                keystroke "v" using command down
-            end tell
-            """
-        } else {
-            script1Source = """
-            tell application "System Events"
-                keystroke "v" using command down
-            end tell
-            """
-        }
-
-        if let script = NSAppleScript(source: script1Source) {
-            var error: NSDictionary?
-            script.executeAndReturnError(&error)
-            if let error = error {
-                print("⚠️ AppleScript 貼上失敗: \(error)")
-                // 備援：直接用 CGEvent
-                pasteViaCGEvent()
-            } else {
-                print("✅ AppleScript 貼上成功 (target: \(targetAppName))")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                completion?()
             }
         }
     }
 
-    /// 備援方案：CGEvent
-    private func pasteViaCGEvent() {
-        let source = CGEventSource(stateID: .privateState)
-        let vKeyCode: CGKeyCode = 9
+    /// 工業級 CGEvent 按鍵注入（與 Maccy、Raycast 相同標準）
+    private func executePasteKeystroke() {
+        let vKeyCode: CGKeyCode = 9 // 'v' 鍵
 
-        guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: true),
+        // 使用 .combinedSessionState 確保 Command 修飾鍵能被目標 App 正確辨識
+        guard let source = CGEventSource(stateID: .combinedSessionState),
+              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: false) else {
+            // 若無法建立 CGEventSource 則使用 AppleScript 備援
+            pasteViaAppleScript()
             return
         }
 
+        // 精準設置 Command 鍵 flag，keyUp 不帶 mask 以確保按鍵完全釋放
         keyDown.flags = .maskCommand
-        keyUp.flags = .maskCommand
+        keyUp.flags = []
 
+        // 全域發送至 HID 事件匯流排與 Session 匯流排，確保各類 App 均能接收
+        keyDown.post(tap: .cghidEventTap)
+        keyUp.post(tap: .cghidEventTap)
+
+        keyDown.post(tap: .cgSessionEventTap)
+        keyUp.post(tap: .cgSessionEventTap)
+
+        print("🚀 [TextInjector] Cmd+V 注入完成 (目標: \(previousAppName), PID: \(previousApp?.processIdentifier ?? 0))")
+    }
+
+    /// 備援方案：以 Unix PID 精準鎖定處理程序並執行 AppleScript 貼上
+    private func pasteViaAppleScript() {
+        let scriptSource: String
         if let pid = previousApp?.processIdentifier {
-            keyDown.postToPid(pid)
-            keyUp.postToPid(pid)
+            scriptSource = """
+            tell application "System Events"
+                set frontmost of (first process whose unix id is \(pid)) to true
+                delay 0.05
+                keystroke "v" using command down
+            end tell
+            """
         } else {
-            keyDown.post(tap: .cghidEventTap)
-            keyUp.post(tap: .cghidEventTap)
+            scriptSource = """
+            tell application "System Events"
+                keystroke "v" using command down
+            end tell
+            """
+        }
+
+        if let script = NSAppleScript(source: scriptSource) {
+            var error: NSDictionary?
+            script.executeAndReturnError(&error)
+            if let error = error {
+                print("⚠️ [TextInjector] AppleScript 貼上失敗: \(error)")
+            } else {
+                print("✅ [TextInjector] AppleScript 貼上成功")
+            }
         }
     }
 }
