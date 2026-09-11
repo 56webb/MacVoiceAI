@@ -134,6 +134,9 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
             throw NSError(domain: "SpeechEngine", code: 101, userInfo: [NSLocalizedDescriptionKey: msg])
         }
 
+        // 自動確保麥克風輸入音量不為 0（防止外接音效卡或系統靜音）
+        Self.ensureInputVolumeHealthy()
+
         if recognitionTask != nil {
             recognitionTask?.cancel()
             recognitionTask = nil
@@ -151,11 +154,20 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
 
+        guard let recognizer = speechRecognizer, recognizer.isAvailable else {
+            throw NSError(domain: "SpeechEngine", code: 2, userInfo: [NSLocalizedDescriptionKey: "語音辨識服務目前不可用"])
+        }
+
+        // 3. 啟用 Apple Silicon 本機神經網路離線辨識加速（超低延遲、無網路丟字）
+        if recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = true
+        }
+
         self.recognitionRequest = request
         self.liveTranscription = ""
         self.errorMessage = nil
 
-        // 2. 正確取得麥克風硬體輸入端格式（而非 outputFormat），避免格式不符拋出 NSException
+        // 4. 正確取得麥克風硬體輸入端格式（而非 outputFormat），避免格式不符拋出 NSException
         let recordingFormat = inputNode.inputFormat(forBus: 0)
         guard recordingFormat.sampleRate > 0 && recordingFormat.channelCount > 0 else {
             let msg = "無法取得有效的麥克風輸入格式，請檢查音訊輸入設定。"
@@ -178,10 +190,6 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
 
         audioEngine.prepare()
         try audioEngine.start()
-
-        guard let recognizer = speechRecognizer, recognizer.isAvailable else {
-            throw NSError(domain: "SpeechEngine", code: 2, userInfo: [NSLocalizedDescriptionKey: "語音辨識服務目前不可用"])
-        }
 
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             Task { @MainActor [weak self] in
@@ -234,18 +242,51 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
         self.isRecording = true
     }
 
-    public func stopRecording() -> String {
+    /// 停止錄音並非同步等待 SFSpeechRecognizer 處理最後音訊緩衝區，確保語音絕不落空
+    public func stopRecording() async -> String {
         guard isRecording else { return liveTranscription }
 
+        // 1. 立即停止音訊擷取
         audioEngine.stop()
         audioEngine.inputNode.removeTap(onBus: 0)
-        recognitionRequest?.endAudio()
-        recognitionTask?.finish()
-
         self.isRecording = false
         self.audioLevel = 0.0
 
-        return liveTranscription
+        // 2. 標記音訊緩衝結束，等待最後辨識回傳
+        recognitionRequest?.endAudio()
+
+        // 給予最多 650 毫秒緩衝窗口，讓神經網路/辨識器吐出最後語音
+        var lastSnapshot = self.liveTranscription
+        for _ in 0..<13 {
+            try? await Task.sleep(nanoseconds: 50_000_000) // 50ms 檢查一次
+            if self.liveTranscription != lastSnapshot && !self.liveTranscription.isEmpty {
+                lastSnapshot = self.liveTranscription
+            }
+            if self.recognitionTask?.isFinishing == true || self.recognitionTask?.state == .completed {
+                break
+            }
+        }
+
+        self.recognitionTask?.finish()
+
+        let finalText = self.liveTranscription.trimmingCharacters(in: .whitespacesAndNewlines)
+        return finalText
+    }
+
+    /// 確保系統輸入（麥克風）音量健康，若為 0 則自動設為 80%
+    public static func ensureInputVolumeHealthy() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var getScript: NSDictionary?
+            let getVol = NSAppleScript(source: "input volume of (get volume settings)")
+            if let output = getVol?.executeAndReturnError(&getScript), let vol = output.stringValue {
+                if let volInt = Int(vol.trimmingCharacters(in: .whitespacesAndNewlines)), volInt == 0 {
+                    let setVol = NSAppleScript(source: "set volume input volume 80")
+                    var setScript: NSDictionary?
+                    setVol?.executeAndReturnError(&setScript)
+                    print("🔊 [SpeechEngine] 偵測到麥克風音量為 0，已自動修復調整為 80%")
+                }
+            }
+        }
     }
 
     public func cancelRecording() {

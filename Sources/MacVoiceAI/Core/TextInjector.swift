@@ -64,12 +64,20 @@ public final class TextInjector {
         // 2. 切換回目標 App 並強制取得焦點
         if let app = previousApp, !app.isTerminated {
             app.activate(options: .activateIgnoringOtherApps)
+        } else if let front = NSWorkspace.shared.frontmostApplication,
+                  let bid = front.bundleIdentifier,
+                  bid != Bundle.main.bundleIdentifier {
+            front.activate(options: .activateIgnoringOtherApps)
         }
 
-        // 3. 延遲 180ms 確保 WindowServer 將 Key 視窗焦點完全移交給目標 App
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-            // 優先執行工業級 CGEvent 貼上
-            self.executePasteKeystroke()
+        // 3. 延遲 160ms 確保 WindowServer 將 Key 視窗焦點完全移交給目標 App
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            // 優先檢查輔助使用權限，若未開啟則直接透過 AppleScript 貼上
+            if !AXIsProcessTrusted() {
+                self.pasteViaAppleScript()
+            } else {
+                self.executePasteKeystroke()
+            }
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 completion?()

@@ -168,19 +168,23 @@ public final class AppState: ObservableObject {
 
     public func stopDictation() {
         guard speechEngine.isRecording else { return }
-        statusMessage = "正在處理文字..."
+        statusMessage = "正在完成辨識..."
 
-        let rawTranscript = speechEngine.stopRecording()
-        let textToProcess = !liveText.isEmpty ? liveText : rawTranscript
-        self.originalVoiceText = textToProcess
+        Task { @MainActor in
+            let rawTranscript = await self.speechEngine.stopRecording()
+            let textToProcess = !rawTranscript.isEmpty ? rawTranscript : self.liveText
+            self.originalVoiceText = textToProcess
 
-        guard !textToProcess.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            showFloatingHUD = false
-            statusMessage = "準備就緒"
-            return
-        }
+            guard !textToProcess.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                self.statusMessage = "⚠️ 未偵測到清晰語音，請確認麥克風或再試一次"
+                try? await Task.sleep(nanoseconds: 1_600_000_000)
+                if !self.speechEngine.isRecording {
+                    self.showFloatingHUD = false
+                    self.statusMessage = "準備就緒"
+                }
+                return
+            }
 
-        Task {
             // 1. 智慧詞庫替換
             let lexiconProcessed = self.lexiconManager.applyLexicon(to: textToProcess)
 
@@ -196,7 +200,7 @@ public final class AppState: ObservableObject {
                 self.isReviewingAI = true
                 self.statusMessage = "AI 潤飾完成，可直接修改或按 Enter 貼上"
             } else {
-                // 直錄模式：直接貼入目標 App
+                // 直錄模式：先收起 HUD，立即聚焦目標 App 並注入文字
                 self.liveText = lexiconProcessed
                 self.clipboardManager.recordVoiceText(lexiconProcessed)
 
