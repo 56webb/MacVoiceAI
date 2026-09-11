@@ -3,6 +3,7 @@ import Speech
 import AVFoundation
 import Combine
 import CoreAudio
+import AppKit
 
 public enum RecognitionLanguage: String, CaseIterable, Identifiable, Codable {
     case traditionalChinese = "繁體中文 (台灣)"
@@ -150,11 +151,7 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
             throw NSError(domain: "SpeechEngine", code: 2, userInfo: [NSLocalizedDescriptionKey: "語音辨識服務目前不可用"])
         }
 
-        // 3. 啟用 Apple Silicon 本機神經網路離線辨識加速（超低延遲、無網路丟字）
-        if recognizer.supportsOnDeviceRecognition {
-            request.requiresOnDeviceRecognition = true
-        }
-
+        // 3. 語音辨識自動適配（支援 Apple Silicon 本機神經網路加速，不強制鎖死離線以防報錯）
         self.recognitionRequest = request
         self.liveTranscription = ""
         self.errorMessage = nil
@@ -191,10 +188,18 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
                     let fullText = result.bestTranscription.formattedString
                     self.liveTranscription = fullText
                     self.onTranscriptUpdate?(fullText)
+
+                    // 關鍵！即時無條件將文字同步複製到系統剪貼簿（隨說隨存，絕不丟失）
+                    if !fullText.isEmpty {
+                        let pb = NSPasteboard.general
+                        pb.clearContents()
+                        pb.setString(fullText, forType: .string)
+                    }
                 }
 
-                if error != nil || (result?.isFinal ?? false) {
-                    if let error = error, self.isRecording {
+                if let error = error {
+                    print("⚠️ [SpeechEngine] 語音辨識提示: \(error.localizedDescription)")
+                    if self.isRecording {
                         self.errorMessage = error.localizedDescription
                     }
                 }

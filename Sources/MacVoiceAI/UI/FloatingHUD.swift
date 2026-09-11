@@ -152,6 +152,33 @@ public struct FloatingHUDView: View {
             .background(Color.black.opacity(0.42))
             .cornerRadius(12)
 
+            // 系統錯誤/安全性權限提示條
+            if let err = speechEngine.errorMessage {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.yellow)
+                        .font(.system(size: 11))
+                    Text(err)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.yellow)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("開啟設定") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition")!)
+                    }
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.yellow.opacity(0.3))
+                    .cornerRadius(4)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.yellow.opacity(0.15))
+                .cornerRadius(6)
+            }
+
             // 底部操作列
             HStack(spacing: 8) {
                 Button(action: {
@@ -169,6 +196,26 @@ public struct FloatingHUDView: View {
 
                 Spacer()
 
+                // 手動快速複製按鈕
+                Button(action: {
+                    appState.copyCurrentTextToClipboard()
+                }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "doc.on.doc.fill")
+                            .font(.system(size: 11))
+                        Text("📋 複製文字")
+                            .font(.system(size: 12, weight: .bold))
+                    }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.blue.opacity(0.65))
+                    .cornerRadius(7)
+                }
+                .buttonStyle(.plain)
+                .help("將目前說話的文字立即複製到系統剪貼簿")
+
+                // 完成輸入按鈕
                 Button(action: {
                     appState.stopDictation()
                 }) {

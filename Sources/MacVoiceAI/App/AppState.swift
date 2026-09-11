@@ -85,24 +85,48 @@ public final class AppState: ObservableObject {
         }
     }
 
+    public func copyCurrentTextToClipboard() {
+        let textToCopy = !liveText.isEmpty ? liveText : speechEngine.liveTranscription
+        let trimmed = textToCopy.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(trimmed, forType: .string)
+        self.statusMessage = "✅ 已成功複製！隨時可按 ⌘V 貼上"
+    }
+
     public func stopDictation() {
         guard speechEngine.isRecording else { return }
-        statusMessage = "正在輸入..."
+        statusMessage = "正在完成..."
 
         Task { @MainActor in
             let rawTranscript = await self.speechEngine.stopRecording()
             let finalText = !rawTranscript.isEmpty ? rawTranscript : self.liveText
+            let trimmed = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            guard !trimmed.isEmpty else {
+                self.statusMessage = "⚠️ 未收到清晰語音（請確認麥克風設定）"
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                if !self.speechEngine.isRecording {
+                    self.showFloatingHUD = false
+                    self.statusMessage = "準備就緒"
+                }
+                return
+            }
+
+            // 關鍵！第一時間 100% 無條件複製至系統剪貼簿
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(trimmed, forType: .string)
+            print("📋 [AppState] 文字已成功寫入系統剪貼簿: \(trimmed)")
 
             // 立即隱藏 HUD 浮動視窗，無縫歸還畫面
             self.showFloatingHUD = false
             self.statusMessage = "準備就緒"
 
-            guard !finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                return
-            }
-
-            // 100% 注入目標應用程式之游標處（AX 直接注入 + 備援獨立 Cmd+V）
-            self.textInjector.inject(text: finalText) { [weak self] in
+            // 自動注入目標應用程式之游標處（AX 直接注入 + 備援獨立 Cmd+V）
+            self.textInjector.inject(text: trimmed) { [weak self] in
                 Task { @MainActor [weak self] in
                     self?.liveText = ""
                 }

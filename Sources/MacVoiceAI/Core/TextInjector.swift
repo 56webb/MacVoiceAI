@@ -55,6 +55,11 @@ public final class TextInjector {
             return
         }
 
+        // 0. 關鍵防線：無條件第一時間寫入系統剪貼簿（確保隨手按 ⌘V 即可貼出）
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(trimmed, forType: .string)
+
         // 確保目標 App 處於前景活躍狀態
         if let app = targetApp, !app.isTerminated {
             app.activate(options: .activateIgnoringOtherApps)
@@ -62,9 +67,6 @@ public final class TextInjector {
 
         // 方案 1：優先嘗試 macOS 原生 Accessibility 直接將文字寫入游標處
         if tryDirectAccessibilityInjection(text: trimmed) {
-            // 備份一份至剪貼簿方便使用者重複使用
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(trimmed, forType: .string)
             completion?()
             return
         }
