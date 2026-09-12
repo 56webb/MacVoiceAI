@@ -53,7 +53,7 @@ public final class HotKeyManager: ObservableObject {
     }
 
     @Published public var hotkeyDescription: String = "⌥ Option + Space"
-    @Published public var clipboardHotkeyDescription: String = "⇧⌘V"
+    @Published public var clipboardHotkeyDescription: String = "⌃⇧;"
 
     public var onHotKeyPressed: (() -> Void)?
     public var onHotKeyReleased: (() -> Void)?
@@ -150,11 +150,11 @@ public final class HotKeyManager: ObservableObject {
             &voiceHotKeyRef
         )
 
-        // 2. 智慧剪貼簿快捷鍵 (預設 ⇧⌘V)
+        // 2. 智慧剪貼簿快捷鍵 (預設 CTRL + SHIFT + ;)
         let clipboardHotKeyID = EventHotKeyID(signature: OSType(0x4D564149), id: 1002)
         RegisterEventHotKey(
-            UInt32(kVK_ANSI_V),
-            UInt32(cmdKey | shiftKey),
+            UInt32(kVK_ANSI_Semicolon),
+            UInt32(controlKey | shiftKey),
             clipboardHotKeyID,
             target,
             0,

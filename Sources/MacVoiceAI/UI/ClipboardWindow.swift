@@ -1,13 +1,35 @@
 import AppKit
 import SwiftUI
 
-/// 專用非主程式奪取面板（允許 Key 輸入以便搜尋，但不奪取 Main Application 焦點）
+/// 專用非主程式奪取面板（允許 Key 輸入以便搜尋，支援鍵盤上下方向鍵導航與 Enter 貼出）
 private final class NonActivatingClipboardPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
     override func cancelOperation(_ sender: Any?) {
         ClipboardManager.shared.hideClipboardWindow()
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown {
+            switch event.keyCode {
+            case 125: // Down Arrow (↓)
+                ClipboardManager.shared.onRequestMoveDown?()
+                return
+            case 126: // Up Arrow (↑)
+                ClipboardManager.shared.onRequestMoveUp?()
+                return
+            case 36, 76: // Enter / Return / Keypad Enter (↵)
+                ClipboardManager.shared.onPasteCurrentSelection?()
+                return
+            case 53: // ESC
+                ClipboardManager.shared.hideClipboardWindow()
+                return
+            default:
+                break
+            }
+        }
+        super.sendEvent(event)
     }
 }
 

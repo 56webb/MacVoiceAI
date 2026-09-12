@@ -28,7 +28,7 @@ public final class FloatingHUDController: NSObject {
             let hostingController = NSHostingController(rootView: contentView)
 
             let p = FloatingHUDPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 490, height: 210),
+                contentRect: NSRect(x: 0, y: 0, width: 530, height: 260),
                 styleMask: [.nonactivatingPanel, .borderless],
                 backing: .buffered,
                 defer: false
@@ -47,7 +47,7 @@ public final class FloatingHUDController: NSObject {
 
         if let screen = NSScreen.main {
             let screenRect = screen.visibleFrame
-            let x = screenRect.midX - 245
+            let x = screenRect.midX - 265
             let y = screenRect.minY + 140
             panel?.setFrameOrigin(NSPoint(x: x, y: y))
         }
@@ -168,24 +168,24 @@ public struct FloatingHUDView: View {
                 if displayText.isEmpty {
                     HStack(spacing: 8) {
                         Image(systemName: "waveform.and.mic")
-                            .font(.system(size: 15))
+                            .font(.system(size: 16))
                             .foregroundColor(.cyan)
                         Text("正在聆聽中... 請直接說話")
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.system(size: 16, weight: .medium))
                             .foregroundColor(.white.opacity(0.65))
                     }
-                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
+                    .padding(.horizontal, 12)
                 } else {
                     ScrollView {
                         Text(displayText)
                             .font(.system(size: 17, weight: .semibold, design: .rounded))
                             .foregroundColor(.white)
-                            .lineSpacing(4)
+                            .lineSpacing(5)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(8)
+                            .padding(10)
                     }
-                    .frame(minHeight: 46, maxHeight: 110)
+                    .frame(minHeight: 70, maxHeight: 220)
                 }
             }
             .padding(4)
@@ -260,14 +260,14 @@ public struct FloatingHUDView: View {
                 .buttonStyle(.plain)
                 .help("將目前說話的文字立即複製到系統剪貼簿")
 
-                // 完成輸入按鈕
+                // 完成輸入按鈕（明確標註快捷鍵為 ⌥空白鍵）
                 Button(action: {
                     appState.stopDictation()
                 }) {
                     HStack(spacing: 5) {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 13, weight: .bold))
-                        Text("完成輸入 (↵)")
+                        Text("完成 (⌥空白鍵)")
                             .font(.system(size: 13, weight: .bold))
                     }
                     .foregroundColor(.black)
@@ -284,10 +284,11 @@ public struct FloatingHUDView: View {
                     .shadow(color: Color.green.opacity(0.35), radius: 6, x: 0, y: 2)
                 }
                 .buttonStyle(.plain)
+                .help("點擊或再次按下 ⌥ Option + Space 完成並將文字打入游標處")
             }
         }
         .padding(14)
-        .frame(width: 490)
+        .frame(width: 530)
         .background(
             ZStack {
                 HUDVisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)

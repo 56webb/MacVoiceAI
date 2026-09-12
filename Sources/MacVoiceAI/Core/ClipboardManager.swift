@@ -44,6 +44,11 @@ public final class ClipboardManager: ObservableObject {
     @Published public var manualEntries: [ClipboardEntry] = []
     @Published public var favoriteEntries: [ClipboardEntry] = [] // ⭐ 最愛常用群組（無數量上限）
     @Published public var isClipboardWindowVisible: Bool = false
+    @Published public var selectedIndex: Int = 0
+
+    public var onPasteCurrentSelection: (() -> Void)?
+    public var onRequestMoveDown: (() -> Void)?
+    public var onRequestMoveUp: (() -> Void)?
 
     private var lastChangeCount: Int
     private var lastInjectedText: String = ""
@@ -180,17 +185,21 @@ public final class ClipboardManager: ObservableObject {
     public func toggleClipboardWindow() {
         isClipboardWindowVisible.toggle()
         if isClipboardWindowVisible {
+            selectedIndex = 0
             TextInjector.shared.captureTargetApp()
             ClipboardWindowController.shared.showWindow()
         } else {
-            ClipboardWindowController.shared.hideWindow()
+            hideClipboardWindow()
         }
     }
 
-    /// 隱藏剪貼簿視窗
+    /// 隱藏剪貼簿視窗並確保目標應用程式游標焦點回歸
     public func hideClipboardWindow() {
         isClipboardWindowVisible = false
         ClipboardWindowController.shared.hideWindow()
+        if let app = TextInjector.shared.targetApp, !app.isTerminated {
+            app.activate(options: .activateIgnoringOtherApps)
+        }
     }
 
     /// 啟動剪貼簿後台監聽

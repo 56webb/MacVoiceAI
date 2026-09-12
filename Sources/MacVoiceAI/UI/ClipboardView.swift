@@ -25,6 +25,7 @@ public struct ClipboardView: View {
                 if !searchText.isEmpty {
                     Button {
                         searchText = ""
+                        clipboardManager.selectedIndex = 0
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundColor(.white.opacity(0.5))
@@ -129,7 +130,7 @@ public struct ClipboardView: View {
 
             Divider().background(Color.white.opacity(0.1))
 
-            // 列表內容區域
+            // 列表內容區域（支援鍵盤上下方向鍵導航與自動捲動）
             let entries = filteredEntries(for: selectedTab)
             if entries.isEmpty {
                 VStack(spacing: 10) {
@@ -144,45 +145,57 @@ public struct ClipboardView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 6) {
-                        ForEach(entries) { entry in
-                            ClipboardEntryRow(
-                                entry: entry,
-                                isFavorite: clipboardManager.favoriteEntries.contains(where: { $0.id == entry.id || $0.content == entry.content }),
-                                onSelect: {
-                                    clipboardManager.pasteEntry(entry)
-                                },
-                                onToggleFavorite: {
-                                    clipboardManager.toggleFavorite(for: entry)
-                                },
-                                onDelete: {
-                                    clipboardManager.deleteEntry(id: entry.id)
-                                }
-                            )
+                ScrollViewReader { scrollProxy in
+                    ScrollView {
+                        LazyVStack(spacing: 6) {
+                            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                                ClipboardEntryRow(
+                                    entry: entry,
+                                    isFavorite: clipboardManager.favoriteEntries.contains(where: { $0.id == entry.id || $0.content == entry.content }),
+                                    isSelected: clipboardManager.selectedIndex == index,
+                                    onSelect: {
+                                        clipboardManager.selectedIndex = index
+                                        clipboardManager.pasteEntry(entry)
+                                    },
+                                    onToggleFavorite: {
+                                        clipboardManager.toggleFavorite(for: entry)
+                                    },
+                                    onDelete: {
+                                        clipboardManager.deleteEntry(id: entry.id)
+                                    }
+                                )
+                                .id(entry.id)
+                            }
+                        }
+                        .padding(8)
+                    }
+                    .onChange(of: clipboardManager.selectedIndex) { newIndex in
+                        if newIndex >= 0 && newIndex < entries.count {
+                            withAnimation(.easeInOut(duration: 0.12)) {
+                                scrollProxy.scrollTo(entries[newIndex].id, anchor: .center)
+                            }
                         }
                     }
-                    .padding(8)
                 }
             }
 
             Divider().background(Color.white.opacity(0.15))
 
-            // 底部狀態列
+            // 底部狀態列（清楚標示鍵盤操作指引）
             HStack {
-                Text("💡 點擊任一項目即注入游標處 ｜ ⭐ 點星星加入最愛（無上限）")
-                    .font(.system(size: 10))
-                    .foregroundColor(.white.opacity(0.5))
+                Text("↑ ↓ 移動選擇 ｜ ↵ 貼入游標 ｜ ESC 關閉 ｜ ⭐ 常用最愛")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(.white.opacity(0.6))
                 Spacer()
                 Text("快捷鍵: \(HotKeyManager.shared.clipboardHotkeyDescription)")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(.cyan.opacity(0.9))
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundColor(.cyan.opacity(0.95))
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(Color.black.opacity(0.25))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Color.black.opacity(0.28))
         }
-        .frame(width: 520, height: 460)
+        .frame(width: 530, height: 470)
         .background(
             ZStack {
                 ClipboardVisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
@@ -192,6 +205,38 @@ public struct ClipboardView: View {
         )
         .cornerRadius(16)
         .shadow(color: Color.black.opacity(0.5), radius: 28, x: 0, y: 14)
+        .onAppear {
+            setupKeyboardDelegates()
+        }
+        .onChange(of: searchText) { _ in
+            clipboardManager.selectedIndex = 0
+        }
+        .onChange(of: selectedTab) { _ in
+            clipboardManager.selectedIndex = 0
+        }
+    }
+
+    private func setupKeyboardDelegates() {
+        clipboardManager.onRequestMoveDown = {
+            let total = filteredEntries(for: selectedTab).count
+            if total > 0 {
+                withAnimation(.easeInOut(duration: 0.1)) {
+                    clipboardManager.selectedIndex = min(clipboardManager.selectedIndex + 1, total - 1)
+                }
+            }
+        }
+        clipboardManager.onRequestMoveUp = {
+            withAnimation(.easeInOut(duration: 0.1)) {
+                clipboardManager.selectedIndex = max(clipboardManager.selectedIndex - 1, 0)
+            }
+        }
+        clipboardManager.onPasteCurrentSelection = {
+            let list = filteredEntries(for: selectedTab)
+            if !list.isEmpty {
+                let index = min(max(clipboardManager.selectedIndex, 0), list.count - 1)
+                clipboardManager.pasteEntry(list[index])
+            }
+        }
     }
 
     private func submitNewFavorite() {
@@ -201,11 +246,13 @@ public struct ClipboardView: View {
         newFavoriteText = ""
         isAddingFavorite = false
         selectedTab = 0 // 切換到最愛分頁
+        clipboardManager.selectedIndex = 0
     }
 
     private func categoryButton(title: String, icon: String, tag: Int, highlightColor: Color) -> some View {
         Button {
             selectedTab = tag
+            clipboardManager.selectedIndex = 0
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: icon)
@@ -244,24 +291,63 @@ public struct ClipboardView: View {
     }
 }
 
-/// 每一列紀錄視圖（支援 ⭐ 收藏與一鍵貼上注入）
+/// 每一列紀錄視圖（支援鍵盤選取高亮、⭐ 收藏與一鍵貼上注入）
 @MainActor
 struct ClipboardEntryRow: View {
     let entry: ClipboardEntry
     let isFavorite: Bool
+    let isSelected: Bool
     let onSelect: () -> Void
     let onToggleFavorite: () -> Void
     let onDelete: () -> Void
 
     @State private var isHovered: Bool = false
 
+    private var sourceColor: Color {
+        switch entry.sourceType {
+        case .customFavorite: return .yellow
+        case .voice: return .cyan
+        case .manual: return .green
+        }
+    }
+
+    private var rowBackground: Color {
+        if isSelected {
+            return Color.cyan.opacity(0.24)
+        } else if isHovered {
+            return Color.white.opacity(0.12)
+        } else {
+            return Color.white.opacity(0.06)
+        }
+    }
+
+    private var strokeColor: Color {
+        if isSelected {
+            return Color.cyan.opacity(0.9)
+        } else if isFavorite {
+            return Color.yellow.opacity(0.35)
+        } else if isHovered {
+            return Color.cyan.opacity(0.35)
+        } else {
+            return Color.white.opacity(0.06)
+        }
+    }
+
     var body: some View {
         Button(action: onSelect) {
             HStack(alignment: .top, spacing: 10) {
+                // 選中指示指標
+                if isSelected {
+                    Image(systemName: "arrowtriangle.right.fill")
+                        .font(.system(size: 8))
+                        .foregroundColor(.cyan)
+                        .padding(.top, 5)
+                }
+
                 // 來源標籤圖示
                 Image(systemName: entry.sourceType.icon)
                     .font(.system(size: 11))
-                    .foregroundColor(entry.sourceType == .customFavorite ? .yellow : (entry.sourceType == .voice ? .cyan : .green))
+                    .foregroundColor(sourceColor)
                     .frame(width: 22, height: 22)
                     .background(Color.white.opacity(0.1))
                     .cornerRadius(5)
@@ -269,7 +355,7 @@ struct ClipboardEntryRow: View {
                 // 文字內容
                 VStack(alignment: .leading, spacing: 4) {
                     Text(entry.content)
-                        .font(.system(size: 12.5, weight: .regular))
+                        .font(.system(size: 13, weight: isSelected ? .medium : .regular))
                         .foregroundColor(.white)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
@@ -278,7 +364,7 @@ struct ClipboardEntryRow: View {
                     HStack(spacing: 6) {
                         Text(entry.sourceType.rawValue)
                             .font(.system(size: 9.5, weight: .medium))
-                            .foregroundColor(entry.sourceType == .customFavorite ? .yellow : (entry.sourceType == .voice ? .cyan : .green))
+                            .foregroundColor(sourceColor)
 
                         Text("•")
                             .font(.system(size: 7))
@@ -296,7 +382,7 @@ struct ClipboardEntryRow: View {
                     }
                 }
 
-                // 最愛星星按鈕（隨時可切換）
+                // 最愛星星按鈕
                 Button(action: onToggleFavorite) {
                     Image(systemName: isFavorite ? "star.fill" : "star")
                         .font(.system(size: 14, weight: .bold))
@@ -306,8 +392,8 @@ struct ClipboardEntryRow: View {
                 .buttonStyle(.plain)
                 .help(isFavorite ? "從最愛移除" : "加入最愛（永久保存）")
 
-                // 刪除按鈕（滑鼠停留時顯示）
-                if isHovered {
+                // 刪除按鈕
+                if isHovered || isSelected {
                     Button(action: onDelete) {
                         Image(systemName: "xmark")
                             .font(.system(size: 9, weight: .bold))
@@ -320,11 +406,11 @@ struct ClipboardEntryRow: View {
                 }
             }
             .padding(9)
-            .background(isHovered ? Color.white.opacity(0.14) : Color.white.opacity(0.06))
+            .background(rowBackground)
             .cornerRadius(10)
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .stroke(isFavorite ? Color.yellow.opacity(0.35) : (isHovered ? Color.cyan.opacity(0.35) : Color.white.opacity(0.06)), lineWidth: 1)
+                    .stroke(strokeColor, lineWidth: isSelected ? 1.5 : 1)
             )
         }
         .buttonStyle(.plain)

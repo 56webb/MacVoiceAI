@@ -188,13 +188,6 @@ public final class SpeechEngine: NSObject, ObservableObject, SFSpeechRecognizerD
                     let fullText = result.bestTranscription.formattedString
                     self.liveTranscription = fullText
                     self.onTranscriptUpdate?(fullText)
-
-                    // 關鍵！即時無條件將文字同步複製到系統剪貼簿（隨說隨存，絕不丟失）
-                    if !fullText.isEmpty {
-                        let pb = NSPasteboard.general
-                        pb.clearContents()
-                        pb.setString(fullText, forType: .string)
-                    }
                 }
 
                 if let error = error {
