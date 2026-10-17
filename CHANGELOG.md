@@ -4,6 +4,16 @@
 
 ---
 
+## [2.2.4] - 2026-09-12
+
+### 🐛 核心修復：徹底解決語音輸入自動貼上三次之問題 (Fix Triple-Paste Bug)
+- **解耦 AppleScript 與 CGEvent 互斥備援機制**：
+  - 原先在 AppleScript 成功執行後，仍無條件調用 `executeCleanCmdV()`。現改為 AppleScript 成功即直接完成並返回，僅在缺乏自動化權限或出錯時才啟用 CGEvent 備援。
+- **消除 CGEvent 雙重 EventTap 派發**：
+  - 移除了 `executeCleanCmdV()` 中同時對 `.cghidEventTap` 與 `.cgSessionEventTap` 派發按鍵事件的冗餘邏輯，鎖定單一 HID 派發，杜絕重複鍵盤事件產生。
+
+---
+
 ## [2.2.3] - 2026-09-12
 
 ### ⚡ 快捷鍵客製化 (HotKey Customization)

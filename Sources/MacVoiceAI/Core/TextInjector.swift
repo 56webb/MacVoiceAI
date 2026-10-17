@@ -69,7 +69,12 @@ public final class TextInjector {
         }
 
         // 3. 延遲 150ms 讓 WindowServer 完成視窗切換與目標文字框游標重新閃爍
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self = self else {
+                completion?()
+                return
+            }
+
             // 優先嘗試 AppleScript System Events 發送 Cmd+V（在 macOS 上相容性最高、最不受 TCC 重編譯 Hash 失效影響）
             let scriptSource = """
             tell application "System Events"
@@ -79,13 +84,17 @@ public final class TextInjector {
             var err: NSDictionary?
             let appleScript = NSAppleScript(source: scriptSource)
             appleScript?.executeAndReturnError(&err)
-            if let err = err {
-                print("⚠️ [TextInjector] AppleScript 提示: \(err)，改由 CGEvent 補充發送")
-            } else {
+
+            if err == nil {
                 print("✅ [TextInjector] AppleScript Cmd+V 成功發送至目標視窗")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    completion?()
+                }
+                return
             }
 
-            // 輔助雙重保險：發送標準 CGEvent Cmd+V
+            // 備援方案：若 AppleScript 失敗（如未取得自動化權限），才由 CGEvent 備援發送單次貼上
+            print("⚠️ [TextInjector] AppleScript 提示: \(String(describing: err))，改由 CGEvent 備援發送")
             self.executeCleanCmdV()
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -94,7 +103,7 @@ public final class TextInjector {
         }
     }
 
-    /// 發送獨立乾淨的 ⌘ + V 按鍵事件
+    /// 發送獨立乾淨的 ⌘ + V 按鍵事件（單次派發）
     private func executeCleanCmdV() {
         let vKeyCode: CGKeyCode = 0x09 // 'v' 鍵
 
@@ -108,10 +117,9 @@ public final class TextInjector {
         keyDown.flags = .maskCommand
         keyUp.flags = []
 
+        // 只發送單一 Event Tap，杜絕重複事件
         keyDown.post(tap: .cghidEventTap)
-        keyDown.post(tap: .cgSessionEventTap)
         usleep(25_000)
         keyUp.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cgSessionEventTap)
     }
 }
