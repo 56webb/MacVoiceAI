@@ -48,7 +48,7 @@ public final class TextInjector {
         return AXIsProcessTrustedWithOptions(options)
     }
 
-    /// 核心文字注入方法：無條件剪貼簿保障 ➜ 喚醒目標 App ➜ 150ms 游標焦點確認 ➜ 注入
+    /// 核心文字注入：剪貼簿寫入 ➜ 等待修飾鍵釋放 ➜ 喚醒目標 ➜ 單一路徑貼上（避免重複／漏貼）
     public func inject(text: String, completion: (() -> Void)? = nil) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -56,70 +56,119 @@ public final class TextInjector {
             return
         }
 
-        // 1. 第一道不可撼動之防線：第一時間無條件寫入系統剪貼簿
+        // 1. 無條件寫入系統剪貼簿
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(trimmed, forType: .string)
-        print("📋 [TextInjector] 文字已 100% 寫入剪貼簿: \(trimmed)")
+        print("📋 [TextInjector] 文字已寫入剪貼簿: \(trimmed)")
 
-        // 2. 切換回目標 App，強制喚醒游標
-        let appToActivate = targetApp ?? NSWorkspace.shared.frontmostApplication
-        if let app = appToActivate, !app.isTerminated {
-            app.activate(options: .activateIgnoringOtherApps)
-        }
+        Task { @MainActor in
+            // 2. 等待 ⌥/⌘/⇧/⌃ 放開，避免 Option+Space 結束時變成 ⌥⌘V 而貼不上
+            await self.waitUntilModifiersReleased()
 
-        // 3. 延遲 150ms 讓 WindowServer 完成視窗切換與目標文字框游標重新閃爍
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            guard let self = self else {
-                completion?()
-                return
+            // 3. 切換回目標 App
+            let appToActivate = self.targetApp ?? NSWorkspace.shared.frontmostApplication
+            if let app = appToActivate, !app.isTerminated {
+                if #available(macOS 14.0, *) {
+                    app.activate()
+                } else {
+                    app.activate(options: .activateIgnoringOtherApps)
+                }
             }
 
-            // 優先嘗試 AppleScript System Events 發送 Cmd+V（在 macOS 上相容性最高、最不受 TCC 重編譯 Hash 失效影響）
-            let scriptSource = """
+            // 4. 給 WindowServer 足夠時間恢復游標焦點
+            try? await Task.sleep(nanoseconds: 220_000_000)
+
+            // 5. 單一路徑貼上：有輔助使用權限優先走 CGEvent；否則走帶 PID 的 AppleScript
+            var pasted = false
+            if Self.checkAccessibilityPermission(prompt: false) {
+                pasted = self.executeCleanCmdV()
+                if pasted {
+                    print("✅ [TextInjector] CGEvent Cmd+V 已發送（目標: \(self.targetAppName)）")
+                } else {
+                    print("⚠️ [TextInjector] CGEvent 建立失敗，改走 AppleScript")
+                    pasted = self.pasteViaAppleScript(pid: appToActivate?.processIdentifier)
+                }
+            } else {
+                print("⚠️ [TextInjector] 未取得輔助使用權限，改走 AppleScript")
+                pasted = self.pasteViaAppleScript(pid: appToActivate?.processIdentifier)
+            }
+
+            if !pasted {
+                print("❌ [TextInjector] 自動貼上失敗；文字已在剪貼簿，可手動 ⌘V")
+            }
+
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            completion?()
+        }
+    }
+
+    /// 等到實體修飾鍵都放開（最多約 1 秒），避免快捷鍵殘留污染 Cmd+V
+    private func waitUntilModifiersReleased() async {
+        let mask: CGEventFlags = [.maskCommand, .maskShift, .maskAlternate, .maskControl]
+        for _ in 0..<20 {
+            let flags = CGEventSource.flagsState(.hidSystemState)
+            if flags.intersection(mask).isEmpty {
+                return
+            }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        print("⚠️ [TextInjector] 修飾鍵仍未完全釋放，繼續嘗試貼上")
+    }
+
+    /// 發送單次乾淨的 ⌘V（使用 privateState，不合併目前鍵盤修飾鍵狀態）
+    @discardableResult
+    private func executeCleanCmdV() -> Bool {
+        let vKeyCode: CGKeyCode = 0x09 // 'v'
+
+        // privateState：不與實體 ⌥/⌘ 狀態合併，避免 Option+Space 殘留導致變成 ⌥⌘V
+        guard let source = CGEventSource(stateID: .privateState),
+              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: false) else {
+            return false
+        }
+
+        keyDown.flags = .maskCommand
+        keyUp.flags = .maskCommand
+
+        keyDown.post(tap: .cghidEventTap)
+        usleep(25_000)
+        keyUp.post(tap: .cghidEventTap)
+        return true
+    }
+
+    /// 以 Unix PID 鎖定目標行程後再 Cmd+V（不依賴「碰巧」的前台焦點）
+    @discardableResult
+    private func pasteViaAppleScript(pid: pid_t?) -> Bool {
+        let scriptSource: String
+        if let pid {
+            scriptSource = """
+            tell application "System Events"
+                set frontmost of (first process whose unix id is \(pid)) to true
+                delay 0.08
+                keystroke "v" using command down
+            end tell
+            """
+        } else {
+            scriptSource = """
             tell application "System Events"
                 keystroke "v" using command down
             end tell
             """
-            var err: NSDictionary?
-            let appleScript = NSAppleScript(source: scriptSource)
-            appleScript?.executeAndReturnError(&err)
-
-            if err == nil {
-                print("✅ [TextInjector] AppleScript Cmd+V 成功發送至目標視窗")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    completion?()
-                }
-                return
-            }
-
-            // 備援方案：若 AppleScript 失敗（如未取得自動化權限），才由 CGEvent 備援發送單次貼上
-            print("⚠️ [TextInjector] AppleScript 提示: \(String(describing: err))，改由 CGEvent 備援發送")
-            self.executeCleanCmdV()
-
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                completion?()
-            }
-        }
-    }
-
-    /// 發送獨立乾淨的 ⌘ + V 按鍵事件（單次派發）
-    private func executeCleanCmdV() {
-        let vKeyCode: CGKeyCode = 0x09 // 'v' 鍵
-
-        guard let source = CGEventSource(stateID: .combinedSessionState),
-              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: false) else {
-            return
         }
 
-        // 明確清除其他修飾鍵，只設置 Command
-        keyDown.flags = .maskCommand
-        keyUp.flags = []
+        guard let appleScript = NSAppleScript(source: scriptSource) else {
+            return false
+        }
 
-        // 只發送單一 Event Tap，杜絕重複事件
-        keyDown.post(tap: .cghidEventTap)
-        usleep(25_000)
-        keyUp.post(tap: .cghidEventTap)
+        var err: NSDictionary?
+        appleScript.executeAndReturnError(&err)
+        if let err {
+            print("⚠️ [TextInjector] AppleScript 失敗: \(err)")
+            return false
+        }
+
+        print("✅ [TextInjector] AppleScript Cmd+V 成功（PID: \(pid.map(String.init) ?? "unknown")）")
+        return true
     }
 }

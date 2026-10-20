@@ -8,6 +8,7 @@ APP_BUNDLE="$PROJECT_DIR/$APP_NAME.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
+ICON_ICNS="$PROJECT_DIR/Assets/MacVoiceAI.icns"
 
 echo "🔨 正在編譯 Release 版本..."
 cd "$PROJECT_DIR"
@@ -21,6 +22,14 @@ mkdir -p "$RESOURCES_DIR"
 # 複製 Binary
 cp "$BUILD_DIR/$APP_NAME" "$MACOS_DIR/$APP_NAME"
 chmod +x "$MACOS_DIR/$APP_NAME"
+
+# 複製 App Icon
+if [ -f "$ICON_ICNS" ]; then
+    cp "$ICON_ICNS" "$RESOURCES_DIR/AppIcon.icns"
+    echo "🎨 已嵌入 AppIcon.icns"
+else
+    echo "⚠️  找不到 Assets/MacVoiceAI.icns，將使用系統預設圖示"
+fi
 
 # 建立 Info.plist
 cat << 'PLIST' > "$CONTENTS_DIR/Info.plist"
@@ -36,10 +45,12 @@ cat << 'PLIST' > "$CONTENTS_DIR/Info.plist"
     <string>MacVoiceAI</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.1.3</string>
+    <string>2.2.12</string>
     <key>CFBundleVersion</key>
-    <string>5</string>
+    <string>8</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
@@ -62,6 +73,9 @@ if [ -f "$PROJECT_DIR/MacVoiceAI.entitlements" ]; then
 else
     codesign --force --deep --sign - "$APP_BUNDLE"
 fi
+
+# 觸碰 bundle 以刷新 Finder 圖示快取
+touch "$APP_BUNDLE"
 
 echo "✅ $APP_NAME.app 打包與簽署完成！路徑：$APP_BUNDLE"
 

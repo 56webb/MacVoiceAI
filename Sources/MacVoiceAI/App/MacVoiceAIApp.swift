@@ -8,8 +8,15 @@ struct MacVoiceAIApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
     var body: some Scene {
-        MenuBarExtra("MacVoiceAI", systemImage: appState.speechEngine.isRecording ? "waveform.circle.fill" : "mic.fill") {
+        MenuBarExtra {
             MenuBarView()
+        } label: {
+            if appState.speechEngine.isRecording {
+                Image(systemName: "waveform.circle.fill")
+            } else {
+                Image(nsImage: StatusBarIcon.iceCream)
+                    .renderingMode(.template)
+            }
         }
         .menuBarExtraStyle(.menu)
     }

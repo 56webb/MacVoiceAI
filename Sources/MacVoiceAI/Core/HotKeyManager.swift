@@ -43,7 +43,12 @@ public enum TriggerMode: String, CaseIterable, Identifiable {
 public final class HotKeyManager: ObservableObject {
     public static let shared = HotKeyManager()
 
-    @Published public var triggerMode: TriggerMode = .toggle
+    @Published public var triggerMode: TriggerMode {
+        didSet {
+            UserDefaults.standard.set(triggerMode.rawValue, forKey: "triggerMode")
+        }
+    }
+
     @Published public var selectedVoiceHotKey: PresetVoiceHotKey {
         didSet {
             hotkeyDescription = selectedVoiceHotKey.rawValue
@@ -66,6 +71,8 @@ public final class HotKeyManager: ObservableObject {
     private init() {
         let saved = UserDefaults.standard.string(forKey: "selectedVoiceHotKey")
         let key = saved.flatMap(PresetVoiceHotKey.init) ?? .optionSpace
+        let savedMode = UserDefaults.standard.string(forKey: "triggerMode")
+        self.triggerMode = savedMode.flatMap(TriggerMode.init) ?? .toggle
         self.selectedVoiceHotKey = key
         self.hotkeyDescription = key.rawValue
         registerCarbonHotKey()
