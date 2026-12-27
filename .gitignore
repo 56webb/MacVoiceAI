@@ -15,3 +15,17 @@ DerivedData/
 
 # App Support 資料
 *.json.bak
+
+# PromptKey 本地引擎環境與隱私資料（絕不進版控，含 symlink）
+PromptKeyEngine/.venv
+PromptKeyEngine/.venv/
+PromptKeyEngine/data
+PromptKeyEngine/data/
+PromptKeyEngine/__pycache__/
+PromptKeyEngine/**/__pycache__/
+PromptKeyEngine/logs/
+
+# 私人商業策略與本機工作日誌（僅留本機，不推上公開 GitHub）
+docs/MONETIZATION_PLAYBOOK_*.md
+docs/WORKLOG_*.md
+docs/ARCHITECTURE_AUDIT.md

@@ -39,7 +39,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
+        // 若 PromptKey 為開啟狀態，背景啟動本地 MLX 引擎
+        if HotKeyManager.shared.isPromptKeyEnabled {
+            PromptKeyClient.shared.startDaemonIfNeeded()
+        }
+
         // 啟動時主動檢查輔助使用權限
         _ = TextInjector.checkAccessibilityPermission(prompt: true)
+    }
+
+    @MainActor
+    func applicationWillTerminate(_ notification: Notification) {
+        // 結束 App 時優雅關閉本地 MLX 背景行程，避免殘留孤兒程序佔用 RAM
+        PromptKeyClient.shared.stopDaemon()
     }
 }

@@ -22,6 +22,7 @@ public final class AppState: ObservableObject {
     public let hotKeyManager = HotKeyManager.shared
     public let textInjector = TextInjector.shared
     public let localLLM = LocalLLMClient.shared
+    public let promptKeyClient = PromptKeyClient.shared
 
     private var cancellables = Set<AnyCancellable>()
     /// 避免同一輪錄音因 partial 結果重複觸發 OVER
@@ -48,7 +49,7 @@ public final class AppState: ObservableObject {
         // 快捷鍵：聆聽中→進入審閱；審閱中→貼上；否則開始
         hotKeyManager.onHotKeyPressed = { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self = self else { return }
+                guard let self = self, self.hotKeyManager.isVoiceEnabled else { return }
                 if self.isReviewing {
                     self.confirmAndPaste()
                 } else if self.speechEngine.isRecording {
@@ -65,7 +66,7 @@ public final class AppState: ObservableObject {
 
         hotKeyManager.onHotKeyReleased = { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self = self else { return }
+                guard let self = self, self.hotKeyManager.isVoiceEnabled else { return }
                 // 長按模式：放開後進入審閱（可改字），不直接貼上
                 if self.hotKeyManager.triggerMode == .pushToTalk && self.speechEngine.isRecording {
                     self.stopDictation()
@@ -78,9 +79,49 @@ public final class AppState: ObservableObject {
                 ClipboardManager.shared.toggleClipboardWindow()
             }
         }
+
+        // PromptKey 全域快捷鍵
+        hotKeyManager.onPromptKeyHotKeyPressed = {
+            Task { @MainActor in
+                PromptKeyWindowController.shared.toggleWindow()
+            }
+        }
+
+        // VoiceAI 關閉時立刻中止進行中的語音輸入
+        hotKeyManager.onVoiceEnabledChanged = { [weak self] enabled in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if !enabled {
+                    self.cancelDictation()
+                }
+            }
+        }
+
+        // PromptKey 開關即時管理本地 MLX 推論服務與記憶體釋放
+        hotKeyManager.onPromptKeyEnabledChanged = { enabled in
+            Task { @MainActor in
+                if enabled {
+                    PromptKeyClient.shared.startDaemonIfNeeded()
+                } else {
+                    PromptKeyWindowController.shared.hideWindow()
+                    PromptKeyClient.shared.stopDaemon()
+                }
+            }
+        }
+    }
+
+    public func applyOfficeMode() {
+        hotKeyManager.isVoiceEnabled = false
+        hotKeyManager.isPromptKeyEnabled = true
+    }
+
+    public func applyDualMode() {
+        hotKeyManager.isVoiceEnabled = true
+        hotKeyManager.isPromptKeyEnabled = true
     }
 
     public func toggleDictation() {
+        guard hotKeyManager.isVoiceEnabled else { return }
         if speechEngine.isRecording {
             stopDictation()
         } else if isReviewing {
@@ -91,6 +132,7 @@ public final class AppState: ObservableObject {
     }
 
     public func startDictation() {
+        guard hotKeyManager.isVoiceEnabled else { return }
         guard !speechEngine.isRecording, !isFinishing, !isReviewing else { return }
 
         textInjector.captureTargetApp()

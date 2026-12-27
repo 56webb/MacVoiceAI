@@ -1,0 +1,10 @@
+[project]
+name = "promptkey-engine"
+version = "0.1.0"
+description = "MacVoiceAI PromptKey 本地即時關鍵字提示詞引擎（Apple Silicon MLX）"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "mlx-lm>=0.21.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+]
