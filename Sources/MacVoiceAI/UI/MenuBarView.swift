@@ -96,17 +96,34 @@ public struct MenuBarView: View {
 
                 Divider()
 
-                // Ollama 語音潤飾
+                // 本機 AI 語音潤飾（預設內建 MLX 4B，可選 Ollama）
                 Button {
                     appState.isAIEnabled.toggle()
                 } label: {
                     Label(
-                        appState.isAIEnabled ? "Ollama 潤飾：開" : "Ollama 潤飾：關",
+                        appState.isAIEnabled ? "AI 語音潤飾：開（\(localLLM.selectedEngine.shortName)）" : "AI 語音潤飾：關",
                         systemImage: appState.isAIEnabled ? "checkmark.circle.fill" : "circle"
                     )
                 }
 
                 if appState.isAIEnabled {
+                    Menu {
+                        ForEach(VoiceLLMEngine.allCases) { engine in
+                            Button {
+                                localLLM.selectedEngine = engine
+                            } label: {
+                                HStack {
+                                    Text(engine.rawValue)
+                                    if localLLM.selectedEngine == engine {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        Label("推論引擎：\(localLLM.selectedEngine.shortName)", systemImage: "cpu")
+                    }
+
                     Menu {
                         ForEach(AIMode.allCases) { mode in
                             Button {
@@ -124,7 +141,7 @@ public struct MenuBarView: View {
                         Label("潤飾風格：\(appState.aiMode.shortName)", systemImage: appState.aiMode.icon)
                     }
 
-                    if !localLLM.availableModels.isEmpty {
+                    if localLLM.selectedEngine == .ollama && !localLLM.availableModels.isEmpty {
                         Menu {
                             ForEach(localLLM.availableModels, id: \.self) { modelName in
                                 Button {
@@ -139,7 +156,7 @@ public struct MenuBarView: View {
                                 }
                             }
                         } label: {
-                            Label("模型：\(localLLM.selectedModel)", systemImage: "cpu")
+                            Label("Ollama 模型：\(localLLM.selectedModel)", systemImage: "cube")
                         }
                     }
 
@@ -147,7 +164,7 @@ public struct MenuBarView: View {
                         localLLM.checkAvailability()
                     } label: {
                         Label(
-                            localLLM.isLLMAvailable ? "Ollama 已連線（重新偵測）" : "重新偵測 Ollama…",
+                            localLLM.isLLMAvailable ? "\(localLLM.selectedEngine.shortName) 已連線（重新偵測）" : "重新偵測 \(localLLM.selectedEngine.shortName)…",
                             systemImage: localLLM.isLLMAvailable ? "antenna.radiowaves.left.and.right" : "exclamationmark.triangle"
                         )
                     }

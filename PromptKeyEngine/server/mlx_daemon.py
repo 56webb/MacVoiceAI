@@ -97,6 +97,14 @@ class IdleConfigRequest(BaseModel):
     idle_timeout_sec: int = Field(..., ge=60, le=7200)
 
 
+class PolishRequest(BaseModel):
+    system: str = Field(..., min_length=1, max_length=2000)
+    user: str = Field(..., min_length=1, max_length=6000)
+    max_tokens: int = Field(default=512, ge=32, le=2048)
+    temperature: float = Field(default=0.1, ge=0.0, le=1.0)
+    normalize_tw: bool = Field(default=True)
+
+
 class MLXPromptEngine:
     """管理 MLX 模型生命週期、KV Cache 前綴、即時中斷與閒置記憶體釋放。"""
 
@@ -693,6 +701,63 @@ class MLXPromptEngine:
             cancel_ev.set()
             raise
 
+    def polish_text(self, req: PolishRequest) -> dict[str, Any]:
+        """VoiceAI 語音潤飾專用端點：複用已載入的 MLX 4B 模型，獨立推論且不干擾 PromptKey KV Cache。"""
+        from mlx_lm import stream_generate
+        from mlx_lm.sample_utils import make_logits_processors, make_sampler
+
+        with self._gpu_lock:
+            self._ensure_loaded_locked()
+            assert self._model is not None and self._tokenizer is not None
+
+            messages = [
+                {"role": "system", "content": req.system},
+                {"role": "user", "content": req.user},
+            ]
+            full_text = self._tokenizer.apply_chat_template(
+                messages,
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+            full_tokens = self._tokenizer.encode(full_text)
+
+            sampler = make_sampler(temp=req.temperature, top_p=0.85)
+            logits_processors = make_logits_processors(
+                repetition_penalty=1.08,
+                repetition_context_size=64,
+            )
+
+            t0 = time.perf_counter()
+            collected: list[str] = []
+            gen_tokens = 0
+
+            stream = stream_generate(
+                self._model,
+                self._tokenizer,
+                prompt=full_tokens,
+                max_tokens=req.max_tokens,
+                sampler=sampler,
+                logits_processors=logits_processors,
+            )
+            for resp in stream:
+                piece = _normalize_tw_piece(resp.text) if req.normalize_tw else resp.text
+                if piece:
+                    collected.append(piece)
+                gen_tokens = resp.generation_tokens
+
+            t_end = time.perf_counter()
+            self._last_activity = time.monotonic()
+            final_text = "".join(collected).strip()
+            total_ms = round((t_end - t0) * 1000.0, 1)
+            tps = round(gen_tokens / max(0.001, t_end - t0), 1)
+            return {
+                "text": final_text,
+                "model": self.model_id,
+                "tokens": gen_tokens,
+                "total_ms": total_ms,
+                "tok_per_sec": tps,
+            }
+
 
 def create_app(engine: MLXPromptEngine) -> FastAPI:
     app = FastAPI(title="PromptKey Local MLX Engine", version="1.0.0")
@@ -717,6 +782,11 @@ def create_app(engine: MLXPromptEngine) -> FastAPI:
     async def cancel() -> dict[str, Any]:
         seq = engine.cancel_active_generation()
         return {"cancelled": True, "seq": seq}
+
+    @app.post("/api/polish")
+    async def polish(req: PolishRequest) -> dict[str, Any]:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(engine._mlx_executor, engine.polish_text, req)
 
     @app.post("/api/context/prepare")
     async def prepare_context(req: ContextPrepareRequest) -> dict[str, Any]:

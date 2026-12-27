@@ -46,7 +46,7 @@ public enum AIMode: String, CaseIterable, Identifiable, Codable {
             return """
             你是繁體中文（台灣）商務書信潤飾助手。
             將口述內容改寫為禮貌、清楚的商務語氣，但必須保留全部事實資訊（人名、數字、日期、條件、專有名詞）。
-            只輸出潤飾後正文，不要解釋或標題。禁止刪減關鍵資訊。
+            禁止自行捏造原文未提及的日期、時間、人名或數字。只輸出潤飾後正文，不要解釋或標題。禁止刪減關鍵資訊。
             """
         case .bullets:
             return """
@@ -76,10 +76,34 @@ public enum AIMode: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+public enum VoiceLLMEngine: String, CaseIterable, Identifiable, Codable {
+    case mlxBuiltIn = "內建 MLX 4B（免裝 Ollama）"
+    case ollama = "Ollama（自訂本地模型）"
+
+    public var id: String { rawValue }
+
+    public var shortName: String {
+        switch self {
+        case .mlxBuiltIn: return "內建 MLX 4B"
+        case .ollama: return "Ollama"
+        }
+    }
+}
+
 @MainActor
 public final class LocalLLMClient: ObservableObject {
     public static let shared = LocalLLMClient()
 
+    private let engineStorageKey = "MacVoiceAI.voiceLLMEngine"
+
+    @Published public var selectedEngine: VoiceLLMEngine {
+        didSet {
+            UserDefaults.standard.set(selectedEngine.rawValue, forKey: engineStorageKey)
+            checkAvailability()
+        }
+    }
+    @Published public var mlxBaseURL: String = "http://127.0.0.1:18421"
+    @Published public var mlxModelName: String = "Qwen3-4B (MLX)"
     @Published public var baseURL: String = "http://localhost:11434"
     @Published public var isLLMAvailable: Bool = false
     @Published public var availableModels: [String] = []
@@ -87,12 +111,63 @@ public final class LocalLLMClient: ObservableObject {
     @Published public var isProcessing: Bool = false
     @Published public var lastError: String? = nil
 
+    public var statusSummary: String {
+        switch selectedEngine {
+        case .mlxBuiltIn:
+            return isLLMAvailable ? "內建 MLX 4B 已就緒（免裝 Ollama）" : "內建 MLX 引擎尚未啟動"
+        case .ollama:
+            return isLLMAvailable ? "Ollama 已連線" : "未偵測到 Ollama 服務"
+        }
+    }
+
     private init() {
+        if let saved = UserDefaults.standard.string(forKey: engineStorageKey),
+           let parsed = VoiceLLMEngine(rawValue: saved) {
+            self.selectedEngine = parsed
+        } else {
+            self.selectedEngine = .mlxBuiltIn
+        }
         checkAvailability()
     }
 
-    /// 探測本機 Ollama / 本地端側模型狀態並取得模型清單
+    /// 探測本機語音潤飾引擎（內建 MLX 4B 或 Ollama）狀態
     public func checkAvailability() {
+        switch selectedEngine {
+        case .mlxBuiltIn:
+            checkMLXAvailability()
+        case .ollama:
+            checkOllamaAvailability()
+        }
+    }
+
+    private func checkMLXAvailability() {
+        guard let url = URL(string: "\(mlxBaseURL)/api/health") else { return }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 2.0
+
+        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+            Task { @MainActor in
+                guard let self = self, self.selectedEngine == .mlxBuiltIn else { return }
+                if let http = response as? HTTPURLResponse, http.statusCode == 200,
+                   let data = data,
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    self.isLLMAvailable = true
+                    if let modelId = json["model_id"] as? String, !modelId.isEmpty {
+                        self.mlxModelName = modelId.components(separatedBy: "/").last ?? modelId
+                    }
+                    self.lastError = nil
+                    print("🤖 [LocalLLMClient] 內建 MLX 4B 潤飾引擎就緒: \(self.mlxModelName)")
+                } else {
+                    self.isLLMAvailable = false
+                    self.lastError = error?.localizedDescription
+                }
+            }
+        }.resume()
+    }
+
+    private func checkOllamaAvailability() {
         guard let url = URL(string: "\(baseURL)/api/tags") else { return }
 
         var request = URLRequest(url: url)
@@ -101,7 +176,7 @@ public final class LocalLLMClient: ObservableObject {
 
         URLSession.shared.dataTask(with: request) { [weak self] data, _, error in
             Task { @MainActor in
-                guard let self = self else { return }
+                guard let self = self, self.selectedEngine == .ollama else { return }
                 if let data = data,
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let models = json["models"] as? [[String: Any]] {
@@ -122,7 +197,7 @@ public final class LocalLLMClient: ObservableObject {
                         }
                     }
                     self.lastError = nil
-                    print("🤖 [LocalLLMClient] 本地模型服務就緒，目前選用: \(self.selectedModel) (可用: \(names))")
+                    print("🤖 [LocalLLMClient] Ollama 模型服務就緒，目前選用: \(self.selectedModel) (可用: \(names))")
                 } else {
                     self.isLLMAvailable = false
                     self.lastError = error?.localizedDescription
@@ -135,27 +210,75 @@ public final class LocalLLMClient: ObservableObject {
     public func processText(text: String, mode: AIMode) async throws -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return text }
-        guard isLLMAvailable, !selectedModel.isEmpty else { return text }
 
-        // 優先 chat API（system/user 分離，較不易吃掉原文）
-        if let chatResult = try? await requestChat(text: trimmed, mode: mode) {
-            let safe = sanitizeAndGuard(original: trimmed, result: chatResult, mode: mode)
-            if safe != trimmed || mode == .translateEN || mode == .bullets || mode == .business {
+        switch selectedEngine {
+        case .mlxBuiltIn:
+            // 即使啟動初期尚未完成健康檢查，仍嘗試直連本機 MLX daemon
+            if let mlxResult = try? await requestMLXPolish(text: trimmed, mode: mode) {
+                self.isLLMAvailable = true
+                return sanitizeAndGuard(original: trimmed, result: mlxResult, mode: mode)
+            }
+            return text
+
+        case .ollama:
+            guard isLLMAvailable, !selectedModel.isEmpty else { return text }
+
+            // 優先 chat API（system/user 分離，較不易吃掉原文）
+            if let chatResult = try? await requestChat(text: trimmed, mode: mode) {
+                let safe = sanitizeAndGuard(original: trimmed, result: chatResult, mode: mode)
+                if safe != trimmed || mode == .translateEN || mode == .bullets || mode == .business {
+                    return safe
+                }
+                // polish 若判定不安全會回傳原文；直接採用
                 return safe
             }
-            // polish 若判定不安全會回傳原文；直接採用
-            return safe
-        }
 
-        // 備援 generate API
-        if let genResult = try? await requestGenerate(text: trimmed, mode: mode) {
-            return sanitizeAndGuard(original: trimmed, result: genResult, mode: mode)
-        }
+            // 備援 generate API
+            if let genResult = try? await requestGenerate(text: trimmed, mode: mode) {
+                return sanitizeAndGuard(original: trimmed, result: genResult, mode: mode)
+            }
 
-        return text
+            return text
+        }
     }
 
     // MARK: - API
+
+    private func requestMLXPolish(text: String, mode: AIMode) async throws -> String {
+        guard let url = URL(string: "\(mlxBaseURL)/api/polish") else {
+            throw URLError(.badURL)
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.addValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 45.0
+
+        let payload: [String: Any] = [
+            "system": mode.systemInstruction,
+            "user": mode.userMessage(for: text),
+            "max_tokens": min(2048, max(512, text.count * 3)),
+            "temperature": 0.1,
+            "normalize_tw": mode != .translateEN
+        ]
+
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        isProcessing = true
+        defer { isProcessing = false }
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
+
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let content = json["text"] as? String else {
+            throw URLError(.cannotParseResponse)
+        }
+
+        return content
+    }
 
     private func requestChat(text: String, mode: AIMode) async throws -> String {
         guard let url = URL(string: "\(baseURL)/api/chat") else {

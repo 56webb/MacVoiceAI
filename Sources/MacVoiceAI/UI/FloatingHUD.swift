@@ -313,7 +313,7 @@ public struct FloatingHUDView: View {
                 )
             }
 
-            if appState.isAIEnabled && appState.localLLM.isLLMAvailable {
+            if appState.isAIEnabled && (appState.localLLM.isLLMAvailable || appState.localLLM.selectedEngine == .mlxBuiltIn) {
                 Divider()
                 ForEach(AIMode.allCases) { mode in
                     Button {

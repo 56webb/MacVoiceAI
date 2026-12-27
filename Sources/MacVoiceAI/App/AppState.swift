@@ -209,7 +209,7 @@ public final class AppState: ObservableObject {
             ClipboardManager.shared.recordVoiceText(finalText)
             print("📋 [AppState] 原音文字已寫入剪貼簿: \(finalText)")
 
-            if self.isAIEnabled && self.localLLM.isLLMAvailable {
+            if self.isAIEnabled && (self.localLLM.isLLMAvailable || self.localLLM.selectedEngine == .mlxBuiltIn) {
                 self.statusMessage = "AI 潤飾中…"
                 if let polished = try? await self.localLLM.processText(text: finalText, mode: self.aiMode) {
                     finalText = polished

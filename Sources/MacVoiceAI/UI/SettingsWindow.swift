@@ -361,7 +361,7 @@ private struct SettingsRootView: View {
 
     private var voiceAITab: some View {
         Group {
-            sectionHeader("VoiceAI 語音聽寫設定", subtitle: "設定辨識語言、聽寫觸發手勢、快捷鍵與 Ollama 本地潤飾")
+            sectionHeader("VoiceAI 語音聽寫設定", subtitle: "設定辨識語言、聽寫觸發手勢、快捷鍵與本機 AI 語音潤飾")
 
             settingsCard(title: "聽寫控制") {
                 HStack {
@@ -405,10 +405,23 @@ private struct SettingsRootView: View {
                 }
             }
 
-            settingsCard(title: "Ollama 本地語音潤飾") {
-                Toggle("啟用 Ollama 語音潤飾（聽寫後自動整理標點與語句）", isOn: $appState.isAIEnabled)
+            settingsCard(title: "本機 AI 語音潤飾") {
+                Toggle("啟用本機 AI 語音潤飾（聽寫後自動整理標點與語句）", isOn: $appState.isAIEnabled)
 
                 if appState.isAIEnabled {
+                    Divider().background(Color.white.opacity(0.08))
+                    HStack {
+                        Text("推論引擎")
+                        Spacer()
+                        Picker("", selection: $localLLM.selectedEngine) {
+                            ForEach(VoiceLLMEngine.allCases) { engine in
+                                Text(engine.rawValue).tag(engine)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 240)
+                    }
+
                     Divider().background(Color.white.opacity(0.08))
                     HStack {
                         Text("潤飾風格")
@@ -419,10 +432,10 @@ private struct SettingsRootView: View {
                             }
                         }
                         .labelsHidden()
-                        .frame(width: 220)
+                        .frame(width: 240)
                     }
 
-                    if !localLLM.availableModels.isEmpty {
+                    if localLLM.selectedEngine == .ollama && !localLLM.availableModels.isEmpty {
                         Divider().background(Color.white.opacity(0.08))
                         HStack {
                             Text("選用 Ollama 模型")
@@ -433,7 +446,7 @@ private struct SettingsRootView: View {
                                 }
                             }
                             .labelsHidden()
-                            .frame(width: 220)
+                            .frame(width: 240)
                         }
                     }
 
@@ -443,12 +456,12 @@ private struct SettingsRootView: View {
                             Circle()
                                 .fill(localLLM.isLLMAvailable ? Color.green : Color.orange)
                                 .frame(width: 7, height: 7)
-                            Text(localLLM.isLLMAvailable ? "Ollama 已連線" : "未偵測到 Ollama 服務")
+                            Text(localLLM.statusSummary)
                                 .font(.system(size: 12))
                                 .foregroundColor(VoicePalette.silver)
                         }
                         Spacer()
-                        Button("重新偵測 Ollama") {
+                        Button("重新偵測") {
                             localLLM.checkAvailability()
                         }
                     }
